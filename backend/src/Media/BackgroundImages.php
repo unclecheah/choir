@@ -4,16 +4,17 @@ declare(strict_types=1);
 
 final class BackgroundImages
 {
+	private const PUBLIC_PATH = '/images/backgrounds';
 	private const EXTENSIONS = ['avif', 'gif', 'jpeg', 'jpg', 'png', 'webp'];
 
-	public function __construct(private readonly string $directory)
+	public function __construct(private readonly string $webRoot)
 	{
 	}
 
 	public function urls(): array
 	{
 		try {
-			$files = new FilesystemIterator($this->directory);
+			$files = new FilesystemIterator($this->webRoot . self::PUBLIC_PATH);
 		} catch (UnexpectedValueException) {
 			return [];
 		}
@@ -25,7 +26,7 @@ final class BackgroundImages
 			}
 
 			if (in_array(strtolower($file->getExtension()), self::EXTENSIONS, true)) {
-				$urls[] = '/backgrounds/' . rawurlencode($file->getFilename());
+				$urls[] = self::PUBLIC_PATH . '/' . rawurlencode($file->getFilename());
 			}
 		}
 

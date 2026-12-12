@@ -3,12 +3,25 @@
 	<head>
 		<meta charset="utf-8">
 		<meta name="viewport" content="width=device-width, initial-scale=1">
-		<link rel="icon" href="/favicon.ico">
+		<link rel="icon" type="image/png" href="/images/uc-marble-sm.png">
 		<title>Choir</title>
 	</head>
 	<body class="with-viewport-background">
 		<img id="viewport-background" class="viewport-background" alt="" aria-hidden="true" hidden>
-		<main id="app"></main>
+		<div class="choir-page">
+			<header id="auth-bar" class="auth-bar" hidden>
+				<div class="auth-bar__brand"><img src="/images/uc-marble-sm.png" alt="">Christus Dominus Choir</div>
+				<div class="auth-bar__actions">
+					<span id="current-user" hidden></span>
+					<button type="button" id="manage-access" hidden>Manage access</button>
+					<button type="button" id="logout" hidden>Log out</button>
+				</div>
+			</header>
+			<main id="app">
+				<p id="auth-status" class="auth-status" role="status" hidden></p>
+			</main>
+		</div>
+		<button type="button" id="open-login" class="auth-login-trigger" aria-label="Open login" aria-haspopup="dialog" hidden></button>
 		<script type="module" src="/src/main.js"></script>
 	</body>
 </html>

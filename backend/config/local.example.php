@@ -8,4 +8,10 @@ return [
 		'username' => '',
 		'password' => '',
 	],
+	'auth' => [
+		'cookie_prefix' => 'choir_auth',
+		'secure_cookies' => true,
+		'base_url' => 'https://choir.unclecheah.com/',
+		'mail_from' => '',
+	],
 ];

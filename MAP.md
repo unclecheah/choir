@@ -5,20 +5,23 @@
 | Path | Purpose |
 | --- | --- |
 | `frontend/` | Vite project for the choir site. `index.html` loads `src/main.js`. |
-| `frontend/public/` | Static frontend assets, including the choir logo, favicon, and local `backgrounds/` directory. |
 | `frontend/src/api/` | Planned JavaScript client for the same-origin PHP API. |
-| `frontend/src/components/` | Reusable JavaScript components. `background/ViewportBackground.js` picks and displays a full-viewport image on page load. The login modal, loading overlay, and sortable list are planned. |
+| `frontend/src/components/` | Reusable JavaScript components for the viewport background, shared wait overlay, and login modal. |
 | `frontend/src/features/` | Planned event accordion, event dialogs, and combine-hymns dialog. |
 | `frontend/src/styles/` | Choir styles shared across features. |
 | `public_html/api/index.php` | Public PHP entry point. Loads the backend bootstrap from the filesystem. |
 | `public_html/config.example.json` | Sample public runtime settings for themes, login options, and hymns. |
+| `public_html/images/` | Site artwork. `uc-marble-sm.png` is the site favicon. `backgrounds/` holds the selectable backgrounds. |
 | `public_html/data/music/`, `public_html/data/ppt/` | Public files served directly by the host. |
-| `backend/bootstrap.php` | Private PHP entry point. `GET /api/index.php?resource=backgrounds` lists the available background image URLs. |
-| `backend/src/` | PHP classes grouped by feature. `Media/BackgroundImages.php` lists the image files in the active background directory. |
-| `backend/config/local.example.php` | Sample private MySQL settings. |
-| `backend/database/migrations/` | Planned MySQL migrations. The existing users, events, roles, and hymns schema references are in the sibling `choir design` folder. |
+| `backend/bootstrap.php` | Private PHP entry point. Routes the background list and authentication requests. |
+| `backend/src/` | PHP classes grouped by feature. `Auth/` handles authentication, and `Media/BackgroundImages.php` lists viewport images. |
+| `backend/config/local.example.php` | Sample private MySQL, session cookie, and mail settings. |
+| `backend/database/migrations/auth.sql` | MySQL schema for authentication. Existing event, role, and hymn schema references are in the sibling `choir design` folder. |
+| `backend/bin/auth.php` | CLI commands to migrate the authentication schema, create an initial admin, and prune expired authentication records. |
 
 ## Development
+
+The signed-in choir page and dialog panels have a 360px minimum width. While a modal is open, the page behind it is locked. The full-viewport overlay supplies the horizontal scrollbar on narrower screens and the vertical scrollbar on shorter screens. The panel itself has no scrollbar.
 
 Start the PHP server from the project root.
 
@@ -26,21 +29,125 @@ Start the PHP server from the project root.
 php -S 127.0.0.1:8080 -t public_html
 ```
 
-From `frontend/`, install the dependencies with `npm install` and start Vite with `npm run dev`. Vite proxies `/api/`, `/config.json`, and `/data/` to the PHP server so the browser uses the same paths as production.
+From `frontend/`, install the dependencies with `npm install` and start Vite with `npm run dev`. Vite proxies `/api/`, `/config.json`, `/data/`, and `/images/` to the PHP server so the browser uses the same paths as production.
 
-Add JPG, JPEG, PNG, WebP, AVIF, or GIF files to `frontend/public/backgrounds/` during development. PHP scans this directory on each background-list request, and the page picks one image at random each time it loads.
+Add JPG, JPEG, PNG, WebP, AVIF, or GIF files to `public_html/images/backgrounds/` during development. PHP scans this directory on each background-list request, and the page picks one image at random each time it loads.
 
-Copy `public_html/config.example.json` to `public_html/config.json` to serve local runtime settings. Copy `backend/config/local.example.php` to `backend/config/local.php` when setting up MySQL. The scaffold includes no database calls yet. Use `npm run build` from `frontend/` to produce `frontend/dist/`.
+Copy `public_html/config.example.json` to `public_html/config.json` to serve local runtime settings. Copy `backend/config/local.example.php` to `backend/config/local.php` and fill in the MySQL settings to enable authentication. Use `npm run build` from `frontend/` to produce `frontend/dist/`.
+
+## Wait overlay
+
+Create one `WaitOverlay` instance in the app entry point and share it with features that make the user wait. This example shows the overlay for the background load on its own. The choir app uses the same overlay while checking the session and loading the background together.
+
+```js
+import { ViewportBackground } from './components/background/ViewportBackground.js';
+import { WaitOverlay } from './components/loading-overlay/WaitOverlay.js';
+
+const waitOverlay = new WaitOverlay({ logoUrl: '/images/uc-marble-sm.png' });
+const background = new ViewportBackground(document.getElementById('viewport-background'));
+void waitOverlay.run(() => background.showRandom());
+```
+
+Pass a function to `run()` so the overlay opens before the operation starts. You can await the returned promise to get the operation's result or handle its error. The overlay fades out after the last active operation settles. If a new wait starts during that fade, the overlay stays open.
+
+When separate callbacks start and finish the work, use `const finish = waitOverlay.begin()` in the start callback and call `finish()` when the operation succeeds, fails, or is cancelled. Each call to `begin()` returns a completion function for that specific wait.
+
+To port the component, copy the `loading-overlay/` folder and import `WaitOverlay.js` from the other app's entry point. Pass a `logoUrl` and optionally a `label` when creating the instance. Vite includes the component stylesheet in the app build.
+
+## Login and accounts
+
+The app checks the current PHP session on startup. When signed out, it hides the header and automatically shows the login modal. A click outside the modal fades it out and reveals the background. Clicking the exposed background reopens the same login view, including any in-progress email link. The background, session header, wait overlay, and dialogs use short fades. The login form fades between views. Reduced-motion preferences skip these transitions. The standalone modal takes an auth client, an optional shared `WaitOverlay`, and an `onSignIn` callback. The example assumes `waitOverlay` is the app's existing instance.
+
+```js
+import { AuthClient } from './components/login-modal/AuthClient.js';
+import { LoginModal } from './components/login-modal/LoginModal.js';
+
+const auth = new AuthClient('/api/index.php?resource=auth');
+const modal = new LoginModal({
+	client: auth,
+	waitOverlay,
+	logoUrl: '/images/uc-marble-sm.png',
+	title: 'Christus Dominus Choir',
+	onSignIn: ({ user }) => console.log(user.displayName),
+});
+
+const state = await waitOverlay.run(() => auth.state());
+modal.setOptions(state.options);
+document.getElementById('open-login').addEventListener('click', () => modal.open());
+```
+
+To reuse the UI, copy `frontend/src/components/login-modal/` and install `bootstrap-icons` in the other Vite app. The modal imports its own CSS and works with any adapter that provides `submit(action, fields)` and returns the same response shape. The PHP classes under `backend/src/Auth/`, schema, and CLI can also be reused. The HTTP entry point supplies the web root and private config path to `AuthController`.
+
+### Database and initial admin
+
+The auth service uses PHP 8.1 or later with PDO MySQL. Set the private database DSN and credentials, back up the target database, then run the migration from the project root.
+
+```powershell
+php backend/bin/auth.php migrate
+```
+
+The CLI renames an existing `users` table to `auth_users` in place, preserving IDs and password hashes. It checks for duplicate usernames, duplicate emails, and usernames that match another account's email. If both table names already exist, reconcile the two before running the migration. For a fresh database, it creates `auth_users` with the existing account fields. The additional tables are `auth_tokens` for verification, reset, and persistent sign-in, `auth_invites` for address-bound invitations, and `auth_rate_limits` for throttling. Update any legacy code that still queries `users` before switching over.
+
+Create an initial administrator for a fresh database with the following PowerShell command. The password is read from standard input. Use `--email-verified` only after confirming ownership of the address.
+
+```powershell
+(Read-Host 'New admin password' -AsSecureString | ConvertFrom-SecureString -AsPlainText) |
+	php backend/bin/auth.php create-admin choir-admin admin@example.com 'Choir Administrator'
+```
+
+Schedule `php backend/bin/auth.php prune` on the host to remove expired and used tokens and stale rate-limit records.
+
+### Runtime settings and mail
+
+Edit the `login` object in `public_html/config.json`. The PHP API reads it on each request and publishes the available choices in the session response. Reload the page to see changes to the modal.
+
+| Setting | Behavior |
+| --- | --- |
+| `forgotPassword` | Enables password-reset emails for active accounts with a verified email address. |
+| `rememberMe` | Shows the opt-in checkbox. Remembered sign-ins have a 30-day expiry and rotate their token when they restore a session. |
+| `signUp` | Enables signup using the modes below. |
+| `signUpModes` | Accepts `["approval"]`, `["invitation"]`, or `["approval", "invitation"]`. |
+
+For approval signup, the member follows the email link and confirms the password they chose. A signed-in admin then uses **Manage access → Awaiting approval** to activate the account. For invitation signup, an admin uses **Manage access → Invite a member**. The recipient uses that link and its email address to create an active account. When both modes are enabled, a signup without an invitation uses the approval flow.
+
+The API is under `/api/index.php?resource=auth`. Use `action=state` for session and option checks. Admins can GET `pending`. Login, logout, signup, verification, reset, invitation, and approval are JSON POSTs with an `X-CSRF-Token` header from the state response. `AuthClient` handles that header and session cookies. The frontend opens mail links containing `#auth=verify`, `#auth=reset`, or `#auth=invite` and submits the one-time token when the user completes the form.
+
+#### Local testing
+
+Use these values in the `auth` section of `backend/config/local.php` when Vite is running at `http://localhost:5173/`.
+
+```php
+'auth' => [
+	'cookie_prefix' => 'choir_auth',
+	'secure_cookies' => false,
+	'base_url' => 'http://localhost:5173/',
+	'mail_from' => 'choir@example.test',
+],
+```
+
+Set `base_url` to the exact Vite address you open in your browser, including the port. Verification, password reset, and invitation links open the frontend at that address. PHP serves the API on port `8080`.
+
+For email testing on Windows, start a local mail catcher. If it listens on SMTP port `1025`, use this PHP server command from the project root.
+
+```powershell
+php -d SMTP=127.0.0.1 -d smtp_port=1025 -S 127.0.0.1:8080 -t public_html
+```
+
+`choir@example.test` is a test sender for the local catcher. Leave `mail_from` empty if you only need to test sign-in.
+
+#### StableHost mail
+
+In the shared host's private `backend/config/local.php`, set `auth.base_url` to the site's HTTPS URL, set `auth.secure_cookies` to `true`, and set `auth.mail_from` to a mailbox created in StableHost cPanel. `AuthMail` sends through PHP `mail()` using that address for From and Reply-To.
 
 ## Shared host
 
 | Host directory | Contents |
 | --- | --- |
-| `/choir.unclecheah.com/` | Contents of `frontend/dist/`, plus `api/index.php` from `public_html/`. |
+| `/choir.unclecheah.com/` | Contents of `frontend/dist/`, plus `api/` and `images/` from `public_html/`. |
 | `/choir.unclecheah.com/config.json` | Live public settings, editable between frontend builds. |
-| `/choir.unclecheah.com/backgrounds/` | Live background image directory. Add images here on the host to include them in the rotation without a build. |
+| `/choir.unclecheah.com/images/backgrounds/` | Live background image directory. Add images here on the host to include them in the rotation without a build. |
 | `/choir.unclecheah.com/data/music/` | Persistent public score PDFs and recordings. |
 | `/choir.unclecheah.com/data/ppt/` | Persistent public PowerPoints. |
 | `/choir/` | Contents of `backend/`, plus the host's private `config/local.php`. |
 
-Deployments preserve `config.json`, `backgrounds/`, `data/`, and the private `config/local.php`. The PHP entry point expects `choir.unclecheah.com` and `choir` to share a parent directory on the host, with `/choir` outside the public document root. The browser calls `/api/index.php` on the choir domain.
+Deployments preserve `config.json`, `images/backgrounds/`, `data/`, and the private `config/local.php`. The PHP entry point expects `choir.unclecheah.com` and `choir` to share a parent directory on the host, with `/choir` outside the public document root. The browser calls `/api/index.php` on the choir domain.

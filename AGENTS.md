@@ -36,6 +36,7 @@
   - button to cycle thru themes
 - mobile first
 - there should be a minimum width to the site.
+- all screen/modal changes should fade and not be abrupt.
 - prefer rounded rectangle to pill.
 - animate icon and field label from field to border.
 

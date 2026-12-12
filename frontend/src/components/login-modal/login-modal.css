@@ -1,0 +1,220 @@
+.login-modal {
+	--login-ink: #eff3fa;
+	--login-muted: #b8c4d6;
+	--login-line: #52637c;
+	--login-accent: #c3d5f3;
+	--login-on-accent: #101c2d;
+	--login-surface: rgb(22 30 44 / 94%);
+	--login-field: #131c29;
+	--login-label: #182131;
+	--login-error: #ffc1c1;
+	position: fixed;
+	inset: 0;
+	box-sizing: border-box;
+	width: 100%;
+	height: 100%;
+	max-width: none;
+	max-height: none;
+	margin: 0;
+	padding: 12px 0;
+	overflow: auto;
+	overscroll-behavior: contain;
+	border: 0;
+	background: transparent;
+	color: var(--login-ink);
+	color-scheme: dark;
+	font: inherit;
+	font-size: .9375rem;
+}
+
+.login-modal[open] {
+	display: flex;
+	flex-direction: column;
+}
+
+.login-modal__panel {
+	box-sizing: border-box;
+	flex: none;
+	width: clamp(var(--login-modal-min-width, 360px), calc(100% - 24px), 410px);
+	margin: auto;
+	border: 1px solid var(--login-line);
+	border-radius: 15px;
+	background: var(--login-surface);
+	backdrop-filter: blur(10px);
+	box-shadow: 0 16px 40px rgb(2 8 18 / 34%);
+	overflow-wrap: anywhere;
+}
+
+[data-bs-theme="light"] .login-modal {
+	--login-ink: #172333;
+	--login-muted: #40516b;
+	--login-line: #8e9cb2;
+	--login-accent: #254b7e;
+	--login-on-accent: #fff;
+	--login-surface: rgb(249 251 255 / 95%);
+	--login-field: #fdfdff;
+	--login-label: #f4f7fc;
+	--login-error: #8c242e;
+	color-scheme: light;
+}
+
+.login-modal::backdrop { background: rgb(4 7 13 / 42%); }
+.login-modal [hidden] { display: none; }
+
+@media (prefers-reduced-motion: no-preference) {
+	.login-modal--fade[open],
+	.login-modal--fade[open]::backdrop {
+		animation: login-modal-fade-in 220ms ease-out both;
+	}
+
+	.login-modal--fade[open][data-closing],
+	.login-modal--fade[open][data-closing]::backdrop {
+		animation: login-modal-fade-out 180ms ease-in both;
+	}
+}
+
+@keyframes login-modal-fade-in {
+	from { opacity: 0; }
+	to { opacity: 1; }
+}
+
+@keyframes login-modal-fade-out {
+	from { opacity: var(--login-fade-from, 1); }
+	to { opacity: 0; }
+}
+
+.login-modal__header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	padding: 10px 14px 10px clamp(14px, 4vw, 24px);
+	border-bottom: 1px solid var(--login-line);
+	font-weight: 500;
+}
+
+.login-modal__brand {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+
+.login-modal__brand img { flex: none; width: 28px; height: 28px; object-fit: contain; }
+.login-modal__body { box-sizing: border-box; overflow: clip; padding: 20px clamp(14px, 4vw, 24px) 22px; }
+.login-modal__form { display: grid; gap: 12px; margin: 0; }
+.login-modal__body h2 { margin: 0 0 6px; color: var(--login-ink); font-size: 1.4rem; font-weight: 500; }
+.login-modal__field { position: relative; min-width: 0; }
+
+.login-modal__field input {
+	box-sizing: border-box;
+	width: 100%;
+	min-height: 50px;
+	padding: 10px 13px;
+	border: 1px solid var(--login-line);
+	border-radius: 9px;
+	background: var(--login-field);
+	color: var(--login-ink);
+	font: inherit;
+}
+
+.login-modal__field input:focus-visible {
+	outline: 2px solid var(--login-accent);
+	outline-offset: 1px;
+}
+
+.login-modal__field input[aria-invalid="true"] { border-color: var(--login-error); }
+.login-modal__field input.login-modal__password { padding-inline-end: 49px; }
+
+.login-modal__field label {
+	position: absolute;
+	inset-inline-start: 10px;
+	inset-block-start: 50%;
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	padding-inline: 4px;
+	color: var(--login-muted);
+	transform: translateY(-50%);
+	transform-origin: left center;
+	transition: inset-block-start .18s ease, transform .18s ease, background .18s ease;
+}
+
+.login-modal__field input:focus + label,
+.login-modal__field input:not(:placeholder-shown) + label {
+	inset-block-start: 0;
+	background: var(--login-label);
+	color: var(--login-accent);
+	transform: translateY(-50%) scale(.86);
+}
+
+.login-modal__icon-button {
+	display: grid;
+	flex: 0 0 44px;
+	place-items: center;
+	width: 44px;
+	height: 44px;
+	padding: 0;
+	border: 0;
+	border-radius: 7px;
+	background: transparent;
+	color: var(--login-muted);
+	font: inherit;
+}
+
+.login-modal__icon-button:hover { color: var(--login-ink); }
+.login-modal__eye { position: absolute; inset-block-start: 3px; inset-inline-end: 3px; }
+
+.login-modal__choices {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 4px 12px;
+}
+
+.login-modal__choices label { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; }
+.login-modal__choices input { accent-color: var(--login-accent); }
+.login-modal__hint { margin: 0; color: var(--login-muted); font-size: .875rem; }
+.login-modal__message { min-height: 3em; margin: 0; color: var(--login-error); font-size: .875rem; overflow-wrap: anywhere; }
+.login-modal__message[data-info] { color: var(--login-accent); }
+
+.login-modal__link {
+	padding: 6px 0;
+	border: 0;
+	background: transparent;
+	color: var(--login-accent);
+	font: inherit;
+	text-decoration: underline;
+	text-underline-offset: .2em;
+}
+
+.login-modal__primary {
+	width: 100%;
+	min-height: 46px;
+	padding: 9px 14px;
+	border: 1px solid var(--login-accent);
+	border-radius: 8px;
+	background: var(--login-accent);
+	color: var(--login-on-accent);
+	font: inherit;
+	font-weight: 500;
+}
+
+.login-modal__footer { justify-self: center; }
+.login-modal__primary:hover { filter: brightness(1.08); }
+.login-modal__primary:disabled { opacity: .72; }
+.login-modal__access { display: grid; gap: 14px; }
+.login-modal__access h3 { font-size: 1rem; }
+.login-modal__access form { display: grid; gap: 12px; }
+.login-modal__accounts { padding: 0; margin: 0; list-style: none; }
+.login-modal__accounts li { display: grid; gap: 2px; padding: 8px 0; border-block-end: 1px solid var(--login-line); }
+.login-modal__accounts small { color: var(--login-muted); overflow-wrap: anywhere; }
+.login-modal__accounts button { justify-self: start; }
+
+@media (prefers-reduced-motion: reduce) {
+	.login-modal__field label { transition: none; }
+}
+
+@media (pointer: coarse) {
+	.login-modal__field input { font-size: max(16px, 1rem); }
+}

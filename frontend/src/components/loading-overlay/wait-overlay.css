@@ -1,0 +1,141 @@
+.wait-overlay {
+	position: fixed;
+	inset: 0;
+	margin: auto;
+	inline-size: max-content;
+	block-size: fit-content;
+	max-inline-size: calc(100% - 2rem);
+	padding: 12px;
+	overflow: visible;
+	border: 0;
+	background: transparent;
+	color: #f3f5fa;
+	font: inherit;
+	font-size: .875rem;
+	font-weight: 500;
+	text-align: center;
+}
+
+.wait-overlay[open] {
+	display: grid;
+	justify-items: center;
+	gap: 18px;
+}
+
+.wait-overlay::backdrop {
+	background: var(--wait-overlay-backdrop, rgb(4 7 13 / 64%));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.wait-overlay[open],
+	.wait-overlay[open]::backdrop {
+		animation: wait-overlay-fade-in 140ms ease-out both;
+	}
+
+	.wait-overlay[open][data-closing],
+	.wait-overlay[open][data-closing]::backdrop {
+		animation: wait-overlay-fade-out 140ms ease-in both;
+	}
+}
+
+@keyframes wait-overlay-fade-in {
+	from { opacity: var(--wait-fade-from, 0); }
+	to { opacity: 1; }
+}
+
+@keyframes wait-overlay-fade-out {
+	from { opacity: var(--wait-fade-from, 1); }
+	to { opacity: 0; }
+}
+
+.wait-overlay__perspective {
+	perspective: 450px;
+}
+
+.wait-overlay__logo {
+	--half-face: 39px;
+	--half-edge: 6px;
+	position: relative;
+	width: calc(2 * var(--half-face));
+	height: calc(2 * var(--half-face));
+	transform-style: preserve-3d;
+}
+
+.wait-overlay[open] .wait-overlay__logo {
+	animation: wait-overlay-turn var(--wait-overlay-turn-duration, 3.4s) linear infinite;
+}
+
+.wait-overlay__face {
+	position: absolute;
+	backface-visibility: hidden;
+}
+
+.wait-overlay__front,
+.wait-overlay__back {
+	inset: 0;
+	display: grid;
+	place-items: center;
+	box-sizing: border-box;
+	border: 1px solid #8892a3;
+	border-radius: 3px;
+	background: #0c111a;
+	box-shadow: inset 0 0 10px #71839a38;
+}
+
+.wait-overlay__face img {
+	width: 78%;
+	height: 78%;
+	object-fit: contain;
+}
+
+.wait-overlay__front {
+	transform: translateZ(var(--half-edge));
+}
+
+.wait-overlay__back {
+	transform: rotateY(180deg) translateZ(var(--half-edge));
+}
+
+.wait-overlay__left,
+.wait-overlay__right {
+	inset-block: 0;
+	left: calc(50% - var(--half-edge));
+	width: calc(2 * var(--half-edge));
+	background: linear-gradient(90deg, #384451, #a0a7b0, #3a4554);
+}
+
+.wait-overlay__left {
+	transform: rotateY(-90deg) translateZ(var(--half-face));
+}
+
+.wait-overlay__right {
+	transform: rotateY(90deg) translateZ(var(--half-face));
+}
+
+.wait-overlay__top,
+.wait-overlay__bottom {
+	inset-inline: 0;
+	top: calc(50% - var(--half-edge));
+	height: calc(2 * var(--half-edge));
+	background: linear-gradient(#98a3b1, #3c4858);
+}
+
+.wait-overlay__top {
+	transform: rotateX(90deg) translateZ(var(--half-face));
+}
+
+.wait-overlay__bottom {
+	transform: rotateX(-90deg) translateZ(var(--half-face));
+}
+
+@keyframes wait-overlay-turn {
+	from { transform: rotateX(-13deg) rotateY(-25deg); }
+	to { transform: rotateX(-13deg) rotateY(335deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.wait-overlay[open] .wait-overlay__logo {
+		animation: none;
+		transform: rotateX(-10deg) rotateY(-18deg);
+	}
+}

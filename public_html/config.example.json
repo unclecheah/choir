@@ -6,7 +6,8 @@
 	"login": {
 		"forgotPassword": false,
 		"rememberMe": false,
-		"signUp": false
+		"signUp": false,
+		"signUpModes": ["approval", "invitation"]
 	},
 	"hymns": {
 		"types": [],

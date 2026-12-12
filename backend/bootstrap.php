@@ -4,6 +4,12 @@ declare(strict_types=1);
 
 header('Content-Type: application/json; charset=utf-8');
 
+if (($_GET['resource'] ?? '') === 'auth') {
+	require __DIR__ . '/src/Auth/autoload.php';
+	(new Choir\Auth\AuthController($webRoot, __DIR__ . '/config/local.php'))->handle();
+	return;
+}
+
 if (($_GET['resource'] ?? '') === 'backgrounds') {
 	header('Cache-Control: no-store');
 	if (!in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['GET', 'HEAD'], true)) {
@@ -15,7 +21,7 @@ if (($_GET['resource'] ?? '') === 'backgrounds') {
 
 	require_once __DIR__ . '/src/Media/BackgroundImages.php';
 
-	$backgrounds = new BackgroundImages($backgroundDirectory);
+	$backgrounds = new BackgroundImages($webRoot);
 	echo json_encode(['images' => $backgrounds->urls()], JSON_THROW_ON_ERROR);
 	return;
 }
