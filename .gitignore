@@ -1,0 +1,5 @@
+/frontend/node_modules/
+/frontend/dist/
+/backend/config/local.php
+/public_html/config.json
+/public_html/data/

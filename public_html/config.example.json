@@ -1,0 +1,15 @@
+{
+	"theme": {
+		"default": "dark",
+		"available": ["dark", "light"]
+	},
+	"login": {
+		"forgotPassword": false,
+		"rememberMe": false,
+		"signUp": false
+	},
+	"hymns": {
+		"types": [],
+		"defaultHymn": null
+	}
+}
