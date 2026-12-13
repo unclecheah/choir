@@ -8,18 +8,33 @@
 	</head>
 	<body class="with-viewport-background">
 		<img id="viewport-background" class="viewport-background" alt="" aria-hidden="true" hidden>
-		<div class="choir-page">
-			<header id="auth-bar" class="auth-bar" hidden>
-				<div class="auth-bar__brand"><img src="/images/uc-marble-sm.png" alt="">Christus Dominus Choir</div>
+		<p id="auth-status" class="auth-status" role="status" hidden></p>
+		<div id="choir-page" class="choir-page" hidden>
+			<header class="auth-bar">
+				<div class="auth-bar__left">
+					<div class="auth-bar__brand"><img src="/images/uc-marble-sm.png" alt="">Christus Dominus Choir</div>
+					<div class="event-date">
+						<label for="event-date"><i class="bi bi-calendar3" aria-hidden="true"></i> From date</label>
+						<input id="event-date" type="date" min="1000-01-01" max="9999-12-31" required>
+					</div>
+				</div>
 				<div class="auth-bar__actions">
+					<button type="button" id="cycle-theme" hidden><i class="bi" aria-hidden="true"></i></button>
 					<span id="current-user" hidden></span>
 					<button type="button" id="manage-access" hidden>Manage access</button>
-					<button type="button" id="logout" hidden>Log out</button>
+					<button type="button" id="logout" hidden><i class="bi bi-box-arrow-right" aria-hidden="true"></i> Log out</button>
 				</div>
 			</header>
-			<main id="app">
-				<p id="auth-status" class="auth-status" role="status" hidden></p>
+			<main id="app" aria-label="Choir events">
+				<div class="event-board">
+					<div id="event-status" class="event-status" hidden>
+						<p role="status"></p>
+						<button type="button" class="btn btn-outline-secondary btn-sm" hidden>Retry</button>
+					</div>
+					<div id="choir-events" class="accordion choir-events"></div>
+				</div>
 			</main>
+			<footer class="choir-footer">© <span id="copyright-year"></span> Christus Dominus Choir</footer>
 		</div>
 		<button type="button" id="open-login" class="auth-login-trigger" aria-label="Open login" aria-haspopup="dialog" hidden></button>
 		<script type="module" src="/src/main.js"></script>

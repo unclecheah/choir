@@ -20,7 +20,7 @@ final class AuthService
 		$this->limit = new AuthRateLimit($store);
 	}
 
-	public function currentUser(): ?array
+	public function currentUser(bool $restoreRemembered = true): ?array
 	{
 		$remember = $this->session->rememberToken();
 		if ($remember && !$this->rememberEnabled) {
@@ -37,7 +37,7 @@ final class AuthService
 			}
 			$this->session->clear();
 		}
-		return $remember ? $this->restore($remember) : null;
+		return $remember && $restoreRemembered ? $this->restore($remember) : null;
 	}
 
 	public function login(array $input): array

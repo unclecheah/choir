@@ -1,4 +1,6 @@
 {
+	"maxEvents": 10,
+	"defaultUser": "ctk",
 	"theme": {
 		"default": "dark",
 		"available": ["dark", "light"]
@@ -12,5 +14,13 @@
 	"hymns": {
 		"types": [],
 		"defaultHymn": null
-	}
+	},
+	"litClr": [
+		{ "clr": "fuchsia", "evt": ["3rd Sunday of Advent", "4th Sunday of Lent"] },
+		{ "clr": "red", "evt": ["Palm Sunday", "Good Friday", "Pentecost", "St John The Baptist", "Exaltation of the Holy Cross", "Exaltation of the Cross", "Triumph of the Cross"] },
+		{ "clr": "indigo", "evt": ["Ash Wednesday", "Advent", "Lent", "Holy Saturday", "All Soul", "Funeral"] },
+		{ "clr": "white", "evt": ["Christmas", "Holy Family", "Epiphany", "Baptism of the Lord", "Holy Thursday", "Maundy Thursday", "Easter", "Holy Trinity", "Corpus Christi", "Body and Blood", "Ascension", "Assumption", "Mary", "Angel", "St Joseph", "Baptism", "Matrimony", "Wedding", "Holy Orders", "Ordination", "Christ the King"] },
+		{ "clr": "green", "evt": [""] }
+	],
+	"audioExt": ["m4a", "mp3"]
 }

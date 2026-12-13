@@ -5,23 +5,23 @@
 | Path | Purpose |
 | --- | --- |
 | `frontend/` | Vite project for the choir site. `index.html` loads `src/main.js`. |
-| `frontend/src/api/` | Planned JavaScript client for the same-origin PHP API. |
-| `frontend/src/components/` | Reusable JavaScript components for the viewport background, shared wait overlay, and login modal. |
-| `frontend/src/features/` | Planned event accordion, event dialogs, and combine-hymns dialog. |
+| `frontend/src/components/` | Reusable JavaScript components for the viewport background, shared wait overlay, login modal, and theme switcher. |
+| `frontend/src/features/events/` | Event API client, date-filtered accordion, and event details renderer. |
 | `frontend/src/styles/` | Choir styles shared across features. |
 | `public_html/api/index.php` | Public PHP entry point. Loads the backend bootstrap from the filesystem. |
-| `public_html/config.example.json` | Sample public runtime settings for themes, login options, and hymns. |
+| `public_html/config.json` | Editable public settings for themes, login options, hymns, liturgical colours, and recordings. |
+| `public_html/config.example.json` | Starter copy of the public config. The event API also uses it as a fallback for missing event settings. |
 | `public_html/images/` | Site artwork. `uc-marble-sm.png` is the site favicon. `backgrounds/` holds the selectable backgrounds. |
 | `public_html/data/music/`, `public_html/data/ppt/` | Public files served directly by the host. |
-| `backend/bootstrap.php` | Private PHP entry point. Routes the background list and authentication requests. |
-| `backend/src/` | PHP classes grouped by feature. `Auth/` handles authentication, and `Media/BackgroundImages.php` lists viewport images. |
+| `backend/bootstrap.php` | Private PHP entry point. Routes background, authentication, and event requests. |
+| `backend/src/` | PHP classes grouped by feature. `Auth/` handles authentication, `Events/` reads legacy events and resolves media, and `Media/BackgroundImages.php` lists viewport images. |
 | `backend/config/local.example.php` | Sample private MySQL, session cookie, and mail settings. |
 | `backend/database/migrations/auth.sql` | MySQL schema for authentication. Existing event, role, and hymn schema references are in the sibling `choir design` folder. |
 | `backend/bin/auth.php` | CLI commands to migrate the authentication schema, create an initial admin, and prune expired authentication records. |
 
 ## Development
 
-The signed-in choir page and dialog panels have a 360px minimum width. While a modal is open, the page behind it is locked. The full-viewport overlay supplies the horizontal scrollbar on narrower screens and the vertical scrollbar on shorter screens. The panel itself has no scrollbar.
+The signed-in choir page and dialog panels have a 360px minimum width. Login and account dialogs lock the page behind them. The full-viewport dialog supplies the horizontal scrollbar on narrower screens and the vertical scrollbar on shorter screens. The panel itself has no scrollbar. The wait overlay leaves the page scrollbar in place while event details load.
 
 Start the PHP server from the project root.
 
@@ -56,7 +56,7 @@ To port the component, copy the `loading-overlay/` folder and import `WaitOverla
 
 ## Login and accounts
 
-The app checks the current PHP session on startup. When signed out, it hides the header and automatically shows the login modal. A click outside the modal fades it out and reveals the background. Clicking the exposed background reopens the same login view, including any in-progress email link. The background, session header, wait overlay, and dialogs use short fades. The login form fades between views. Reduced-motion preferences skip these transitions. The standalone modal takes an auth client, an optional shared `WaitOverlay`, and an `onSignIn` callback. The example assumes `waitOverlay` is the app's existing instance.
+The app checks the current PHP session on startup. When signed out, it hides the choir page and automatically shows the login modal. A click outside the modal fades it out and reveals the background. Clicking the exposed background reopens the same login view, including any in-progress email link. The background, choir page, wait overlay, and dialogs use short fades. The login form fades between views. Reduced-motion preferences skip these transitions. The standalone modal takes an auth client, an optional shared `WaitOverlay`, and an `onSignIn` callback. The example assumes `waitOverlay` is the app's existing instance.
 
 ```js
 import { AuthClient } from './components/login-modal/AuthClient.js';
@@ -99,7 +99,7 @@ Schedule `php backend/bin/auth.php prune` on the host to remove expired and used
 
 ### Runtime settings and mail
 
-Edit the `login` object in `public_html/config.json`. The PHP API reads it on each request and publishes the available choices in the session response. Reload the page to see changes to the modal.
+Edit `public_html/config.json`. The top-level `defaultUser` prefills `ctk` by default and puts the cursor in the password field. An empty value leaves the username field blank and puts the cursor there. The PHP API reads `defaultUser` and the options in the `login` object on each request and publishes them in the session response. Reload the page to see changes to the modal.
 
 | Setting | Behavior |
 | --- | --- |
@@ -139,11 +139,46 @@ php -d SMTP=127.0.0.1 -d smtp_port=1025 -S 127.0.0.1:8080 -t public_html
 
 In the shared host's private `backend/config/local.php`, set `auth.base_url` to the site's HTTPS URL, set `auth.secure_cookies` to `true`, and set `auth.mail_from` to a mailbox created in StableHost cPanel. `AuthMail` sends through PHP `mail()` using that address for From and Reply-To.
 
+## Choir events
+
+The signed-in page starts at today's date in Asia/Singapore. It lists up to `maxEvents` in one accordion from midnight on the selected date, earliest first, including any events earlier that same day. Hover over a header to see its event ID. The page loads the first event through the shared wait overlay and opens it when its details are ready. When another event is selected, the current card stays open until the new details arrive. Changing the date clears the previous list and opens the first result for the new date.
+
+Roles display one assignment per row. The role and person columns align with the hymn type and title columns, with a fixed 140px width for role and type. When the table's available width is 40rem or less, each role and hymn stacks its fields vertically. An external general recording uses an icon link with an accessible name.
+
+| Request | Reads |
+| --- | --- |
+| `GET /api/index.php?resource=events&action=list&from=YYYY-MM-DD` | Summary fields from `events`, sorted by local `timestamp` then `id`. |
+| `GET /api/index.php?resource=events&action=detail&id=123` | The event note and rows from `roles` and `hymns` for `eventid = 123`, ordered by each row's `id`. |
+
+Both routes require an active session and use the existing MySQL connection settings. The legacy `events.timestamp` column is a Singapore-local `DATETIME`. The event screen reads the existing schema directly. The event editor, Calendar sync, and score generation are planned features.
+
+### Runtime configuration
+
+Edit `public_html/config.json` locally or `/choir.unclecheah.com/config.json` on the host. Supported themes are Bootstrap's `dark` and `light`. `theme.available` sets the cycle order and `theme.default` sets the initial theme. The browser remembers a user's choice while that theme is available.
+
+`maxEvents` is the maximum number of events returned for each selected date. Use a positive integer. The default is 10.
+
+`litClr` is an ordered array of objects with a CSS colour `clr` and an array of title fragments `evt`. The first case-insensitive match wins. Put specific fragments before general ones, such as `3rd Sunday of Advent` before `Advent`. An empty fragment matches every title. The fallback stripe is green.
+
+`audioExt` specifies accepted recording extensions in source preference order. Both `m4a` and `mp3` are enabled by default. The event API uses the example config for event settings absent from `config.json`.
+
+### Media filenames
+
+| Public path | Matching rule |
+| --- | --- |
+| `/data/music/scores/<category>/<hymn>.pdf` | Exact hymn title from the database, including catalogue tags. |
+| `/data/music/media/<category>/<hymn>.mp3` | A general recording. Add a suffix such as `.S2` or `.SA` before the extension for a part or combination. The controls order parts by D, S, A, T, B. |
+| `/data/music/media/<category>/<hymn>.link` | A text file containing one external HTTP or HTTPS URL. The same optional part suffix applies. |
+| `/data/music/combined/123.V.pdf` and `/data/music/combined/123.M.pdf` | Existing vocal and musician scores for event ID 123. |
+| `/data/ppt/CTK 20261213 Year B 3rd Sunday of Advent.123.pptx` | Uses the event date and ID. With no ID match, one unnumbered deck for the date can serve as a fallback. |
+
+For scores and recordings, the two category folders are `Hymns` and `Psalms`. The app matches the title in both categories, preferring `Psalms` for a Psalm type or a title starting with “Psalm” and `Hymns` for other entries. The event details include links only for available files.
+
 ## Shared host
 
 | Host directory | Contents |
 | --- | --- |
-| `/choir.unclecheah.com/` | Contents of `frontend/dist/`, plus `api/` and `images/` from `public_html/`. |
+| `/choir.unclecheah.com/` | Contents of `frontend/dist/`, plus `api/`, `images/`, and `config.example.json` from `public_html/`. |
 | `/choir.unclecheah.com/config.json` | Live public settings, editable between frontend builds. |
 | `/choir.unclecheah.com/images/backgrounds/` | Live background image directory. Add images here on the host to include them in the rotation without a build. |
 | `/choir.unclecheah.com/data/music/` | Persistent public score PDFs and recordings. |

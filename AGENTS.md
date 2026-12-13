@@ -126,3 +126,19 @@
 - Vocals / Musician radio button
 - default hymn (configurable) + all hymns for the event
 - drag grip for re-ordering
+
+##	Hymn
+- Hymns include scores and media
+  - scores are pdf files
+  - media are either recording(s) or a a file containing a link to the recording
+  - both scores and media are divided into books
+  - a score may have one or more corresponding media
+    - a media may have parts attached
+      - a part may be some combination of D, S, A, T, B (for descant, soprano, alto, tenor, bass)
+      - there might be a need to add S1, S2, A1, A2, ... for further subdivision
+      - a score "scores/hymns/abc.pdf" may have the following corresponding media (in this case, hymns is the book)
+        - media/hymns/abc.mp3, media/hymns/abc.ma4  <--  for all voices
+        - media/hymns/abc.S.mp3  <--  soprano
+        - media/hymns/abc.SA.mp3  <--  soprano & alto
+        - media/hymns/abc.link
+      - if there are multiple parts to a hymn, the UI should arrange the parts in the order of D, S, A, T, B

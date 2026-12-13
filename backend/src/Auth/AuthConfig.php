@@ -11,12 +11,14 @@ final class AuthConfig
 		$path = $webRoot . '/config.json';
 		$config = is_file($path) ? json_decode((string) file_get_contents($path), true) : [];
 		$login = $config['login'] ?? [];
+		$defaultUser = $config['defaultUser'] ?? 'ctk';
 		$modes = $login['signUpModes'] ?? ['approval', 'invitation'];
 		$modes = is_array($modes)
 			? array_values(array_filter(['approval', 'invitation'], static fn($mode) => in_array($mode, $modes, true)))
 			: [];
 
 		return [
+			'defaultUser' => is_string($defaultUser) ? trim($defaultUser) : 'ctk',
 			'forgotPassword' => ($login['forgotPassword'] ?? false) === true,
 			'rememberMe' => ($login['rememberMe'] ?? false) === true,
 			'signUpModes' => ($login['signUp'] ?? false) === true ? $modes : [],

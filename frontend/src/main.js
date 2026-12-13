@@ -5,19 +5,31 @@ import { WaitOverlay } from './components/loading-overlay/WaitOverlay.js';
 import { AuthClient } from './components/login-modal/AuthClient.js';
 import { LoginModal } from './components/login-modal/LoginModal.js';
 import { AccountAccessDialog } from './components/login-modal/AccountAccessDialog.js';
+import { ThemeCycle } from './components/ThemeCycle.js';
+import { EventClient } from './features/events/EventClient.js';
+import { EventList } from './features/events/EventList.js';
 import './styles/auth-bar.css';
 
 const logoUrl = '/images/uc-marble-sm.png';
 const waitOverlay = new WaitOverlay({ logoUrl });
 const background = new ViewportBackground(document.getElementById('viewport-background'));
 const client = new AuthClient('/api/index.php?resource=auth');
-const header = document.getElementById('auth-bar');
+const page = document.getElementById('choir-page');
 const loginButton = document.getElementById('open-login');
 const logoutButton = document.getElementById('logout');
 const manageButton = document.getElementById('manage-access');
 const currentUser = document.getElementById('current-user');
 const authStatus = document.getElementById('auth-status');
+const theme = new ThemeCycle(document.getElementById('cycle-theme'));
+const eventList = new EventList({
+	list: document.getElementById('choir-events'),
+	date: document.getElementById('event-date'),
+	status: document.getElementById('event-status'),
+	client: new EventClient('/api/index.php?resource=events', refreshSession),
+	waitOverlay,
+});
 let options = { signUpModes: [] };
+let userId;
 
 const login = new LoginModal({
 	client,
@@ -35,10 +47,10 @@ function showAuthStatus(message = '') {
 
 async function applySession(state) {
 	let fade;
-	if (!state.user && !header.hidden && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-		header.inert = true;
-		const opacity = window.getComputedStyle(header).opacity;
-		fade = header.animate({ opacity: [opacity, 0] }, { duration: 160, easing: 'ease-in', fill: 'forwards' });
+	if (!state.user && !page.hidden && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+		page.inert = true;
+		const opacity = window.getComputedStyle(page).opacity;
+		fade = page.animate({ opacity: [opacity, 0] }, { duration: 160, easing: 'ease-in', fill: 'forwards' });
 		try {
 			await fade.finished;
 		} catch {
@@ -48,15 +60,30 @@ async function applySession(state) {
 
 	options = state.options;
 	login.setOptions(options);
-	header.hidden = !state.user;
+	page.hidden = !state.user;
 	fade?.cancel();
-	header.inert = false;
+	page.inert = false;
 	currentUser.textContent = state.user?.displayName ?? '';
 	currentUser.hidden = !state.user;
 	loginButton.hidden = Boolean(state.user);
 	logoutButton.hidden = !state.user;
 	manageButton.hidden = state.user?.role !== 'admin' || !options.signUpModes.length;
 	showAuthStatus();
+	const previousUser = userId;
+	userId = state.user?.id;
+	if (!state.user) {
+		eventList.clear();
+	} else if (userId !== previousUser) {
+		void eventList.start();
+	}
+}
+
+async function refreshSession() {
+	const previousUser = userId;
+	const session = await client.state();
+	await applySession(session);
+	if (!session.user) login.open('login');
+	return Boolean(session.user && previousUser === session.user.id);
 }
 
 function openMailLink() {
@@ -72,7 +99,7 @@ function openMailLink() {
 }
 
 async function loadApp() {
-	const [session] = await waitOverlay.run(() => Promise.allSettled([client.state(), background.showRandom()]));
+	const [session] = await waitOverlay.run(() => Promise.allSettled([client.state(), background.showRandom(), theme.load()]));
 	if (session.status === 'rejected') {
 		showAuthStatus(session.reason.message);
 		loginButton.hidden = false;
@@ -95,4 +122,7 @@ logoutButton.addEventListener('click', async () => {
 	}
 });
 
+document.getElementById('copyright-year').textContent = new Intl.DateTimeFormat('en-SG', {
+	timeZone: 'Asia/Singapore', year: 'numeric',
+}).format();
 void loadApp();

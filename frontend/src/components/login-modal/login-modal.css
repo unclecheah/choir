@@ -184,8 +184,6 @@
 	background: transparent;
 	color: var(--login-accent);
 	font: inherit;
-	text-decoration: underline;
-	text-underline-offset: .2em;
 }
 
 .login-modal__primary {

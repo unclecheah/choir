@@ -94,6 +94,7 @@ export class LoginModal {
 		if (this.#dialog.open && !this.#pending && !this.#changingView && !this.#fade.closing) {
 			const allowed = this.#viewAllowed(this.#view);
 			this.#show(allowed ? this.#view : 'login', allowed ? this.#token : '');
+			this.#focusField();
 		}
 	}
 
@@ -141,7 +142,7 @@ export class LoginModal {
 	#show(view, token) {
 		for (const animation of this.#animations) animation.cancel();
 		this.#animations = [];
-		const identifier = this.#form.elements.namedItem('identifier')?.value ?? '';
+		const identifier = this.#dialog.open ? this.#form.elements.namedItem('identifier')?.value : undefined;
 		this.#view = view;
 		this.#token = token;
 		const screen = screens[view];
@@ -162,7 +163,7 @@ export class LoginModal {
 			${!login ? '<button class="login-modal__link login-modal__footer" type="button" data-view="login">Back to log in</button>' : ''}
 		`;
 		const field = this.#form.elements.namedItem('identifier');
-		if (field) field.value = identifier;
+		if (field) field.value = identifier ?? (login ? this.#options.defaultUser ?? '' : '');
 	}
 
 	async #changeView(view, message) {
@@ -233,6 +234,11 @@ export class LoginModal {
 	}
 
 	#focusField() {
+		const identifier = this.#form.elements.namedItem('identifier');
+		if (this.#view === 'login' && identifier?.value.trim()) {
+			this.#form.elements.namedItem('password').focus({ preventScroll: true });
+			return;
+		}
 		this.#form.querySelector('input')?.focus({ preventScroll: true });
 	}
 
