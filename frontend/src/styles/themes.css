@@ -1,0 +1,50 @@
+:root[data-choir-theme] {
+	--choir-quiet: color-mix(in srgb, var(--choir-ink) 75%, var(--choir-row));
+	--choir-rule: color-mix(in srgb, var(--choir-ink) 19%, var(--choir-row));
+	--choir-control: color-mix(in srgb, var(--choir-ink) 42%, var(--choir-row));
+	--choir-alternate: color-mix(in srgb, var(--choir-ink) 4%, var(--choir-row));
+	--choir-surface: color-mix(in srgb, var(--choir-base) 94%, transparent);
+	--bs-body-bg: var(--choir-base);
+	--bs-body-color: var(--choir-ink);
+	--bs-secondary-color: var(--choir-quiet);
+	--bs-secondary-bg: var(--choir-row);
+	--bs-tertiary-bg: var(--choir-top);
+	--bs-emphasis-color: var(--choir-ink);
+	--bs-border-color: var(--choir-rule);
+	--bs-link-color: var(--choir-link);
+}
+
+.choir-page a:not(.btn) { color: var(--choir-link); }
+.choir-page a:not(.btn):hover { color: var(--choir-ink); }
+
+.choir-page .btn-outline-secondary {
+	--bs-btn-color: var(--choir-ink);
+	--bs-btn-border-color: var(--choir-control);
+	--bs-btn-hover-color: var(--choir-ink);
+	--bs-btn-hover-bg: var(--choir-top);
+	--bs-btn-hover-border-color: var(--choir-link);
+	--bs-btn-active-color: var(--choir-row);
+	--bs-btn-active-bg: var(--choir-link);
+	--bs-btn-active-border-color: var(--choir-link);
+}
+
+/* Keep the standalone dialogs' own palette when used outside the choir app. */
+:root[data-choir-theme] .login-modal {
+	--login-ink: var(--choir-ink);
+	--login-muted: var(--choir-quiet);
+	--login-line: var(--choir-control);
+	--login-accent: var(--choir-link);
+	--login-on-accent: var(--choir-row);
+	--login-surface: var(--choir-surface);
+	--login-field: var(--choir-row);
+	--login-label: var(--choir-base);
+}
+
+:root[data-choir-theme] .login-modal__header {
+	color: var(--choir-ink);
+	background: var(--choir-top);
+	border-start-start-radius: 14px;
+	border-start-end-radius: 14px;
+}
+
+:root[data-choir-theme] .login-modal__body :is(h2, h3) { color: var(--choir-heading); }

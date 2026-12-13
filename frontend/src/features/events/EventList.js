@@ -14,6 +14,7 @@ export class EventList {
 	#client;
 	#wait;
 	#details = new EventDetails();
+	#adminActions;
 	#requests;
 
 	constructor({ list, date, status, client, waitOverlay }) {
@@ -26,7 +27,8 @@ export class EventList {
 		status.querySelector('button').addEventListener('click', () => this.#load());
 	}
 
-	start() {
+	start(adminActions = null) {
+		this.#adminActions = adminActions;
 		const fields = Object.fromEntries(calendarDate.formatToParts().map(({ type, value }) => [type, value]));
 		this.#date.value = `${fields.year}-${fields.month}-${fields.day}`;
 		return this.#load();
@@ -134,6 +136,7 @@ export class EventList {
 				if (signal.aborted) return;
 				for (const player of body.querySelectorAll('audio')) player.pause();
 				body.replaceChildren(this.#details.render(event));
+				if (this.#adminActions) body.append(this.#adminActions.content.cloneNode(true));
 				open?.();
 			});
 		} catch (error) {

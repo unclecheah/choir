@@ -33,12 +33,13 @@ final class AuthInput
 		return $email;
 	}
 
-	public static function passwordHash(string $password): string
+	public static function passwordHash(string $password, int $minLength = 15): string
 	{
 		$algorithm = self::passwordAlgorithm();
 		$max = $algorithm === PASSWORD_BCRYPT ? 72 : 1024;
-		if (strlen($password) > $max || str_contains($password, "\0") || !preg_match('/^.{15,}$/usD', $password)) {
-			throw new AuthProblem(422, "Use a password of at least 15 characters and at most $max bytes.");
+		if (strlen($password) > $max || str_contains($password, "\0") || preg_match_all('/./us', $password) < $minLength) {
+			$minimum = $minLength === 1 ? '1 character' : "$minLength characters";
+			throw new AuthProblem(422, "Use a password of at least $minimum and at most $max bytes.");
 		}
 		return password_hash($password, $algorithm);
 	}

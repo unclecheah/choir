@@ -15,9 +15,10 @@ if (PHP_SAPI !== 'cli') {
 require dirname(__DIR__) . '/src/Auth/autoload.php';
 
 $command = $argv[1] ?? '';
-if (!in_array($command, ['migrate', 'create-admin', 'prune'], true)) {
+$roles = ['create-admin' => 'admin', 'create-member' => 'member'];
+if (!isset($roles[$command]) && !in_array($command, ['migrate', 'prune'], true)) {
 	fwrite(STDERR, "Usage: php backend/bin/auth.php migrate|prune\n");
-	fwrite(STDERR, "       php backend/bin/auth.php create-admin USERNAME EMAIL DISPLAY_NAME (password on stdin)\n");
+	fwrite(STDERR, "       php backend/bin/auth.php create-admin|create-member USERNAME EMAIL DISPLAY_NAME [--email-verified] (password on stdin)\n");
 	exit(1);
 }
 
@@ -27,24 +28,26 @@ try {
 	if ($command === 'migrate') {
 		(new AuthMigration($database))->apply(dirname(__DIR__) . '/database/migrations/auth.sql');
 		echo "Authentication schema is ready.\n";
-	} elseif ($command === 'create-admin') {
+	} elseif (isset($roles[$command])) {
+		$role = $roles[$command];
+		$verified = ($argv[5] ?? '') === '--email-verified';
 		$account = AuthInput::account([
 			'username' => $argv[2] ?? '', 'email' => $argv[3] ?? '', 'displayName' => $argv[4] ?? '',
 		]);
-		if (!in_array('--email-verified', $argv, true)) {
-			fwrite(STDERR, "The admin is created with an unverified email. Use --email-verified only for a mailbox you have verified.\n");
-		}
 		$password = rtrim((string) fgets(STDIN), "\r\n");
-		$hash = AuthInput::passwordHash($password);
+		$hash = AuthInput::passwordHash($password, minLength: 1);
 		$store = new AuthStore($database);
-		$store->transaction(function () use ($account, $hash, $store, $argv): void {
+		$store->transaction(function () use ($account, $hash, $store, $role, $verified): void {
 			if ($store->findByIdentifier($account[0]) || $store->findByIdentifier($account[2])) {
 				throw new \RuntimeException('This username or email already belongs to an account.');
 			}
-			$id = $store->createUser($account, $hash, 'admin', in_array('--email-verified', $argv, true));
+			$id = $store->createUser($account, $hash, $role, $verified);
 			$store->query("UPDATE auth_users SET status = 'active' WHERE id = ?", [$id]);
 		});
-		echo "Admin account created.\n";
+		echo ucfirst($role) . " account created.\n";
+		if (!$verified) {
+			fwrite(STDERR, "Email is unverified. Use --email-verified at creation only for a mailbox you have verified.\n");
+		}
 	} else {
 		$database->exec('DELETE FROM auth_tokens WHERE expires_at <= UTC_TIMESTAMP() OR used_at IS NOT NULL');
 		$database->exec('DELETE FROM auth_invites WHERE expires_at <= UTC_TIMESTAMP() OR used_at IS NOT NULL');

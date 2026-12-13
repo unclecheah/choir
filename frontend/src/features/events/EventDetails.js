@@ -32,9 +32,9 @@ function detailSection(title, iconName, content) {
 export class EventDetails {
 	render(event) {
 		const content = document.createDocumentFragment();
-		if (event.note?.trim()) content.append(detailSection('NOTES', 'bi-journal-text', element('p', 'event-note', event.note)));
 		if (event.roles.length) content.append(this.#roles(event.roles));
 		if (event.hymns.length) content.append(this.#hymns(event.hymns));
+		if (event.note?.trim()) content.append(detailSection('NOTES', 'bi-journal-text', element('p', 'event-note', event.note)));
 		if (event.files?.length) {
 			const files = element('div', 'event-files');
 			for (const file of event.files) files.append(link(file.label, file.url, 'btn btn-outline-secondary btn-sm'));
@@ -76,7 +76,16 @@ export class EventDetails {
 			type.scope = 'row';
 			row.append(type);
 			const title = hymn.title || 'Untitled hymn';
-			row.insertCell().append(hymn.score ? link(title, hymn.score) : element('span', 'text-body-secondary', title));
+			const titleCell = row.insertCell();
+			if (hymn.score) {
+				const score = link('', hymn.score, 'hymn-score');
+				const icon = element('i', 'bi bi-file-earmark-music');
+				icon.setAttribute('aria-hidden', 'true');
+				score.append(icon, title);
+				titleCell.append(score);
+			} else {
+				titleCell.append(element('span', 'text-body-secondary', title));
+			}
 			const media = row.insertCell();
 			media.append(hymn.recordings?.length ? this.#recordings(hymn.recordings) : element('span', 'text-body-secondary', '—'));
 		}
@@ -93,12 +102,16 @@ export class EventDetails {
 		const picker = element('div', 'hymn-media__parts');
 		const links = element('div', 'hymn-media__links');
 		const label = element('span', 'hymn-media__label');
+		const headphones = element('i', 'bi bi-headphones');
+		headphones.setAttribute('aria-hidden', 'true');
+		const voice = element('span');
+		label.append(headphones, voice);
 		const buttons = recordings.map(recording => {
 			const button = element('button', 'btn btn-outline-secondary btn-sm', recording.part || 'All');
 			button.type = 'button';
 			button.title = voiceLabel(recording.part);
 			button.setAttribute('aria-label', button.title);
-			picker.append(button);
+			if (recordings.length > 1) picker.append(button);
 			return button;
 		});
 		let active;
@@ -108,7 +121,7 @@ export class EventDetails {
 			const { part, sources, urls } = recordings[index];
 			const name = voiceLabel(part);
 			buttons.forEach((button, position) => button.setAttribute('aria-pressed', String(index === position)));
-			label.textContent = name;
+			voice.textContent = name;
 			player.pause();
 			player.hidden = !sources.length;
 			player.setAttribute('aria-label', name);
@@ -134,8 +147,8 @@ export class EventDetails {
 		}
 		buttons.forEach((button, index) => button.addEventListener('click', () => select(index)));
 		select(0);
-		if (buttons.length > 1) media.append(picker);
-		media.append(label, player, links);
+		picker.append(label);
+		media.append(picker, player, links);
 		return media;
 	}
 }

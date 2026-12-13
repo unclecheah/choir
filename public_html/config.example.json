@@ -2,8 +2,54 @@
 	"maxEvents": 10,
 	"defaultUser": "ctk",
 	"theme": {
-		"default": "dark",
-		"available": ["dark", "light"]
+		"default": "midnight",
+		"available": ["midnight", "parchment", "amethyst", "sea-glass"],
+		"palettes": {
+			"midnight": {
+				"name": "Midnight & Brass",
+				"mode": "dark",
+				"base": "#101d34",
+				"top": "#213756",
+				"row": "#182b45",
+				"ink": "#f3f5ff",
+				"heading": "#ffcf7d",
+				"label": "#7cded3",
+				"link": "#aecfff"
+			},
+			"parchment": {
+				"name": "Parchment",
+				"mode": "light",
+				"base": "#f1e5cf",
+				"top": "#e6d5b8",
+				"row": "#faf1df",
+				"ink": "#352a26",
+				"heading": "#862f47",
+				"label": "#854611",
+				"link": "#125c68"
+			},
+			"amethyst": {
+				"name": "Amethyst",
+				"mode": "dark",
+				"base": "#211932",
+				"top": "#3d2c53",
+				"row": "#302441",
+				"ink": "#fbf4fe",
+				"heading": "#e2bbff",
+				"label": "#ffbda4",
+				"link": "#9de9dc"
+			},
+			"sea-glass": {
+				"name": "Sea Glass",
+				"mode": "light",
+				"base": "#dcece7",
+				"top": "#c7e0dc",
+				"row": "#eef6ef",
+				"ink": "#17332f",
+				"heading": "#086350",
+				"label": "#82434f",
+				"link": "#174e89"
+			}
+		}
 	},
 	"login": {
 		"forgotPassword": false,

@@ -18,6 +18,8 @@ const page = document.getElementById('choir-page');
 const loginButton = document.getElementById('open-login');
 const logoutButton = document.getElementById('logout');
 const manageButton = document.getElementById('manage-access');
+const addEventButton = document.getElementById('add-event');
+const eventActions = document.getElementById('event-admin-actions');
 const currentUser = document.getElementById('current-user');
 const authStatus = document.getElementById('auth-status');
 const theme = new ThemeCycle(document.getElementById('cycle-theme'));
@@ -29,7 +31,7 @@ const eventList = new EventList({
 	waitOverlay,
 });
 let options = { signUpModes: [] };
-let userId;
+let sessionUser;
 
 const login = new LoginModal({
 	client,
@@ -67,23 +69,25 @@ async function applySession(state) {
 	currentUser.hidden = !state.user;
 	loginButton.hidden = Boolean(state.user);
 	logoutButton.hidden = !state.user;
-	manageButton.hidden = state.user?.role !== 'admin' || !options.signUpModes.length;
+	const isAdmin = state.user?.role === 'admin';
+	addEventButton.hidden = !isAdmin;
+	manageButton.hidden = !isAdmin || !options.signUpModes.length;
 	showAuthStatus();
-	const previousUser = userId;
-	userId = state.user?.id;
+	const previousUser = sessionUser;
+	sessionUser = state.user;
 	if (!state.user) {
 		eventList.clear();
-	} else if (userId !== previousUser) {
-		void eventList.start();
+	} else if (sessionUser.id !== previousUser?.id || sessionUser.role !== previousUser?.role) {
+		void eventList.start(isAdmin ? eventActions : null);
 	}
 }
 
 async function refreshSession() {
-	const previousUser = userId;
+	const previousUser = sessionUser;
 	const session = await client.state();
 	await applySession(session);
 	if (!session.user) login.open('login');
-	return Boolean(session.user && previousUser === session.user.id);
+	return Boolean(session.user && previousUser?.id === session.user.id && previousUser?.role === session.user.role);
 }
 
 function openMailLink() {

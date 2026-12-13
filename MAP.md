@@ -8,6 +8,7 @@
 | `frontend/src/components/` | Reusable JavaScript components for the viewport background, shared wait overlay, login modal, and theme switcher. |
 | `frontend/src/features/events/` | Event API client, date-filtered accordion, and event details renderer. |
 | `frontend/src/styles/` | Choir styles shared across features. |
+| `frontend/src/styles/themes.css` | Applies the current palette to Bootstrap, page controls, and account dialogs. The event styles use the same colours. |
 | `public_html/api/index.php` | Public PHP entry point. Loads the backend bootstrap from the filesystem. |
 | `public_html/config.json` | Editable public settings for themes, login options, hymns, liturgical colours, and recordings. |
 | `public_html/config.example.json` | Starter copy of the public config. The event API also uses it as a fallback for missing event settings. |
@@ -17,7 +18,7 @@
 | `backend/src/` | PHP classes grouped by feature. `Auth/` handles authentication, `Events/` reads legacy events and resolves media, and `Media/BackgroundImages.php` lists viewport images. |
 | `backend/config/local.example.php` | Sample private MySQL, session cookie, and mail settings. |
 | `backend/database/migrations/auth.sql` | MySQL schema for authentication. Existing event, role, and hymn schema references are in the sibling `choir design` folder. |
-| `backend/bin/auth.php` | CLI commands to migrate the authentication schema, create an initial admin, and prune expired authentication records. |
+| `backend/bin/auth.php` | CLI commands to migrate the authentication schema, create active admin or member accounts, and prune expired authentication records. |
 
 ## Development
 
@@ -78,7 +79,7 @@ document.getElementById('open-login').addEventListener('click', () => modal.open
 
 To reuse the UI, copy `frontend/src/components/login-modal/` and install `bootstrap-icons` in the other Vite app. The modal imports its own CSS and works with any adapter that provides `submit(action, fields)` and returns the same response shape. The PHP classes under `backend/src/Auth/`, schema, and CLI can also be reused. The HTTP entry point supplies the web root and private config path to `AuthController`.
 
-### Database and initial admin
+### Database and account creation
 
 The auth service uses PHP 8.1 or later with PDO MySQL. Set the private database DSN and credentials, back up the target database, then run the migration from the project root.
 
@@ -88,12 +89,23 @@ php backend/bin/auth.php migrate
 
 The CLI renames an existing `users` table to `auth_users` in place, preserving IDs and password hashes. It checks for duplicate usernames, duplicate emails, and usernames that match another account's email. If both table names already exist, reconcile the two before running the migration. For a fresh database, it creates `auth_users` with the existing account fields. The additional tables are `auth_tokens` for verification, reset, and persistent sign-in, `auth_invites` for address-bound invitations, and `auth_rate_limits` for throttling. Update any legacy code that still queries `users` before switching over.
 
-Create an initial administrator for a fresh database with the following PowerShell command. The password is read from standard input. Use `--email-verified` only after confirming ownership of the address.
+To create a regular member who can sign in immediately, run this in PowerShell 7 from the project root. Replace the sample username, email and display name with the member's details.
+
+```powershell
+(Read-Host 'New member password' -AsSecureString | ConvertFrom-SecureString -AsPlainText) |
+	php backend/bin/auth.php create-member ctk ctk@example.com 'CTK Choir'
+```
+
+To create an administrator, use `create-admin`.
 
 ```powershell
 (Read-Host 'New admin password' -AsSecureString | ConvertFrom-SecureString -AsPlainText) |
 	php backend/bin/auth.php create-admin choir-admin admin@example.com 'Choir Administrator'
 ```
+
+Both commands activate the account immediately without sending an invitation or requiring approval. The CLI reads a nonempty password from standard input and accepts even one character. Web signup and password reset still require at least 15 characters.
+
+Email addresses remain unverified by default. This allows sign-in but prevents password reset by email. Append `--email-verified` after the display name only if you have already confirmed ownership of the address.
 
 Schedule `php backend/bin/auth.php prune` on the host to remove expired and used tokens and stale rate-limit records.
 
@@ -143,7 +155,11 @@ In the shared host's private `backend/config/local.php`, set `auth.base_url` to 
 
 The signed-in page starts at today's date in Asia/Singapore. It lists up to `maxEvents` in one accordion from midnight on the selected date, earliest first, including any events earlier that same day. Hover over a header to see its event ID. The page loads the first event through the shared wait overlay and opens it when its details are ready. When another event is selected, the current card stays open until the new details arrive. Changing the date clears the previous list and opens the first result for the new date.
 
-Roles display one assignment per row. The role and person columns align with the hymn type and title columns, with a fixed 140px width for role and type. When the table's available width is 40rem or less, each role and hymn stacks its fields vertically. An external general recording uses an icon link with an accessible name.
+The 8px stripe at the start of each event header shows the liturgical colour. The expanded event shows roles, hymns, notes, and available event files. The role and person columns align with the hymn type and title columns, with a fixed 140px width for role and type. When the table's available width is 40rem or less, each role and hymn stacks its fields vertically. A music file icon identifies linked scores. An external general recording uses an icon link with an accessible name.
+
+The title bar, event container, and event cards use fixed padding. Event headers and bodies share a 16px side inset.
+
+Admins see **Add Event** next to the date picker and **Combine hymns**, **Edit**, and **Delete** at the bottom right of each expanded event. These buttons are disabled until their workflows are implemented. `main.js` checks the session role and passes the admin actions template from `frontend/index.html` to `EventList`. Members see only the event details and file links.
 
 | Request | Reads |
 | --- | --- |
@@ -154,7 +170,11 @@ Both routes require an active session and use the existing MySQL connection sett
 
 ### Runtime configuration
 
-Edit `public_html/config.json` locally or `/choir.unclecheah.com/config.json` on the host. Supported themes are Bootstrap's `dark` and `light`. `theme.available` sets the cycle order and `theme.default` sets the initial theme. The browser remembers a user's choice while that theme is available.
+Edit `public_html/config.json` locally or `/choir.unclecheah.com/config.json` on the host. Reload the page to apply changes.
+
+The palette button cycles through `theme.available` in order. The browser remembers the selection and uses `theme.default` for new visitors. Midnight & Brass (`midnight`) is the default. The other themes are Parchment (`parchment`), Amethyst (`amethyst`), and Sea Glass (`sea-glass`). A list with one theme hides the button. Older `dark` and `light` settings and stored preferences map to `midnight` and `parchment`.
+
+To enable all four on an existing installation, set `theme.available` to `["midnight", "parchment", "amethyst", "sea-glass"]`. The frontend bundles the example theme settings as defaults. Under `theme.palettes`, each theme can override its display `name`, Bootstrap `mode` (`dark` or `light`), and individual six-digit hex colours. Use `base`, `top`, and `row` for surfaces, `ink` for body text and names, `heading` for section headings, `label` for roles and hymn types, and `link` for linked titles and the selected voice.
 
 `maxEvents` is the maximum number of events returned for each selected date. Use a positive integer. The default is 10.
 
