@@ -1,0 +1,103 @@
+.date-picker-trigger {
+	position: absolute;
+	inset: 50% 1px auto auto;
+	transform: translateY(-50%);
+	width: 42px;
+	height: min(44px, 100%);
+	padding: 0;
+	background: transparent;
+	color: var(--choir-link);
+	border: 0;
+	border-radius: 8px;
+}
+
+.date-picker-trigger:hover { color: var(--choir-heading); }
+
+.date-picker {
+	position: fixed;
+	inset: auto;
+	width: min(358px, calc(100% - 12px));
+	max-width: none;
+	max-height: calc(100dvh - 12px);
+	overscroll-behavior: contain;
+	overflow: auto;
+	margin: 0;
+	padding: 10px;
+	border: 1px solid var(--choir-control);
+	border-radius: 12px;
+	background: var(--choir-row);
+	color: var(--choir-ink);
+	box-shadow: 0 10px 30px rgb(2 8 18 / 35%);
+	font-size: .9375rem;
+	font-variant-numeric: tabular-nums;
+}
+
+.date-picker::backdrop { background: rgb(4 7 13 / 16%); }
+
+.date-picker__navigation,
+.date-picker__time,
+.date-picker footer {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 4px;
+}
+
+.date-picker__navigation { color: var(--choir-heading); }
+
+.date-picker button {
+	min-height: 40px;
+	padding: 0;
+	border: 0;
+	border-radius: 8px;
+	background: transparent;
+	color: var(--choir-ink);
+}
+
+.date-picker__navigation button { width: 42px; }
+.date-picker button:disabled { opacity: .45; }
+.date-picker button:enabled:hover { background: var(--choir-top); }
+.date-picker button[aria-current] { text-decoration: underline; text-underline-offset: 4px; }
+
+.date-picker__days, .date-picker__week {
+	display: grid;
+	grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.date-picker__week {
+	color: var(--choir-quiet);
+	font-size: .8125rem;
+	text-align: center;
+	padding: 6px 0;
+}
+
+.date-picker__time,
+.date-picker footer {
+	border-top: 1px solid var(--choir-rule);
+	margin-top: 10px;
+	padding-top: 10px;
+}
+
+.date-picker__time { color: var(--choir-label); font-size: .875rem; }
+
+.date-picker__time input {
+	width: 45px;
+	height: 40px;
+	font-size: 1rem;
+	text-align: center;
+	color: var(--choir-ink);
+	background: var(--choir-base);
+	border: 1px solid var(--choir-control);
+	border-radius: 8px;
+}
+
+.date-picker footer button { padding-inline: 16px; }
+.date-picker button:is([aria-pressed="true"], [data-action="done"]):enabled {
+	color: var(--choir-base);
+	background: var(--choir-link);
+	font-weight: 600;
+}
+
+@media (pointer: coarse) {
+	.date-picker button, .date-picker__time input { min-height: 44px; }
+}

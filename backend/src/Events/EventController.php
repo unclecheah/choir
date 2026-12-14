@@ -36,10 +36,15 @@ final class EventController
 			$database = AuthConfig::connect($private['database'] ?? []);
 			$features = AuthConfig::features($this->webRoot);
 			$auth = new AuthService(new AuthStore($database), $session, $features['rememberMe'], $_SERVER['REMOTE_ADDR'] ?? 'local');
-			if (!$auth->currentUser(restoreRemembered: false)) {
+			$user = $auth->currentUser(restoreRemembered: false);
+			if (!$user) {
 				throw new AuthProblem(401, 'Sign in to view choir events.');
 			}
 			session_write_close();
+			$action = $_GET['action'] ?? 'list';
+			if ($action === 'catalogue' && $user['role'] !== 'admin') {
+				throw new AuthProblem(403, 'Administrator access is required.');
+			}
 
 			$defaults = $this->readConfig($this->webRoot . '/config.example.json');
 			$config = $this->readConfig($this->webRoot . '/config.json') + $defaults;
@@ -49,9 +54,10 @@ final class EventController
 			if (!is_int($limit) || $limit < 1) {
 				$limit = 10;
 			}
-			$result = match ($_GET['action'] ?? 'list') {
+			$result = match ($action) {
 				'list' => ['events' => $events->upcoming($this->selectedDate(), $colours, $limit)],
 				'detail' => ['event' => $this->eventDetail($events, $config)],
+				'catalogue' => ['books' => (new EventMedia($this->webRoot, $config))->scoreCatalogue()],
 				default => throw new AuthProblem(404, 'Event route not found.'),
 			};
 			echo json_encode($result, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);

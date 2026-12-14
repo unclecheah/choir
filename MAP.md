@@ -7,6 +7,10 @@
 | `frontend/` | Vite project for the choir site. `index.html` loads `src/main.js`. |
 | `frontend/src/components/` | Reusable JavaScript components for the viewport background, shared wait overlay, login modal, and theme switcher. |
 | `frontend/src/features/events/` | Event API client, date-filtered accordion, and event details renderer. |
+| `frontend/src/components/date-picker/` | Shared month grid, Singapore date helpers and optional 24-hour time fields for the header and event editor. |
+| `frontend/src/components/SortableRows.js` | Reorders list items by grip with pointer and keyboard input. Scrolls the enclosing form when dragging near its edges. |
+| `frontend/src/components/searchable-input/` | `SuggestionList` shares one listbox across the editor's free-text comboboxes and handles filtering, positioning and selection. |
+| `frontend/src/features/events/editor/` | Shared Add/Edit Event dialog, editable role and hymn rows, and responsive form styles. Admins can preview Add Event. |
 | `frontend/src/styles/` | Choir styles shared across features. |
 | `frontend/src/styles/themes.css` | Applies the current palette to Bootstrap, page controls, and account dialogs. The event styles use the same colours. |
 | `public_html/api/index.php` | Public PHP entry point. Loads the backend bootstrap from the filesystem. |
@@ -159,18 +163,37 @@ The 8px stripe at the start of each event header shows the liturgical colour. Th
 
 The title bar, event container, and event cards use fixed padding. Event headers and bodies share a 16px side inset.
 
-Admins see **Add Event** next to the date picker and **Combine hymns**, **Edit**, and **Delete** at the bottom right of each expanded event. These buttons are disabled until their workflows are implemented. `main.js` checks the session role and passes the admin actions template from `frontend/index.html` to `EventList`. Members see only the event details and file links.
+Admins can open **Add Event** next to the date picker. **Combine hymns**, **Edit**, and **Delete** remain disabled at the bottom right of each expanded event. `main.js` checks the session role and passes the admin actions template from `frontend/index.html` to `EventList`. Members see only the event details and file links.
 
 | Request | Reads |
 | --- | --- |
 | `GET /api/index.php?resource=events&action=list&from=YYYY-MM-DD` | Summary fields from `events`, sorted by local `timestamp` then `id`. |
 | `GET /api/index.php?resource=events&action=detail&id=123` | The event note and rows from `roles` and `hymns` for `eventid = 123`, ordered by each row's `id`. |
+| `GET /api/index.php?resource=events&action=catalogue` | Admins only. `EventMedia::scoreCatalogue()` returns PDF filename stems in `books.Hymns` and `books.Psalms`, retaining catalogue tags. |
 
-Both routes require an active session and use the existing MySQL connection settings. The legacy `events.timestamp` column is a Singapore-local `DATETIME`. The event screen reads the existing schema directly. The event editor, Calendar sync, and score generation are planned features.
+All three routes require an active session and use the existing MySQL connection settings. The legacy `events.timestamp` column is a Singapore-local `DATETIME`. The event screen reads the existing schema directly.
+
+### Event editor
+
+`main.js` creates one `EventEditor` on the first admin Add Event click. The form opens with the selected date and the configured Singapore time. It accepts a title, date and time, multiline note, roles and hymns. Supplying an ID to `open()` switches the same form to its Edit layout, with a read-only Google Calendar ID when available. Loading existing events into the editor is deferred to Stage 4.
+
+The header and editor both use `DatePicker`. Type `27 Dec 2026` in the header or `27 Dec 2026 10:00:00` in the editor. The calendar button or Alt+Down opens the month grid. Arrow keys move between dates and Enter selects one. Selecting a header date refreshes the list immediately using `YYYY-MM-DD`. In the editor, **Done** applies the date and time to the draft. Escape dismisses the picker without committing its selection. The dates and times stay in Singapore time regardless of browser time zone.
+
+`EventRows` creates paired Role/Person and Hymn type/Hymn fields. Add starts with one blank role and one row per configured hymn type. Add role and Add hymn append a blank pair and focus its first field. Drag a grip or focus it and use Up/Down to reorder within the section. Each trash button removes only its draft row.
+
+`EventSuggestions` shows every configured Role and Hymn type on focus. Person is plain text. Hymn suggestions start after two characters and match every whitespace-separated term anywhere in the title, in any order and case. A Psalm type or a search starting with “Psalm” puts Psalms first. Other searches put Hymns first. Both books remain searchable. Select by click, tap or Up/Down and Enter. Escape dismisses the open list. Free text is always allowed.
+
+The editor requests a fresh catalogue under the wait overlay each time Add Event opens. Searches run locally. Missing files or a service outage leave manual entry available with a notice. An authentication or permission denial prevents the editor from opening.
+
+The 360–800px panel uses the current theme and shared dialog fade. Its body scrolls between the header and footer. Cancel and Escape discard the preview and return focus to the opener without refreshing the accordion. Outside clicks are ignored. Submission is disabled and the preview makes no writes.
+
+Next steps are admin editing reads (Stage 4), then validation and discard confirmation (Stage 5). Saving, Calendar sync, deletion and score generation are separate work.
 
 ### Runtime configuration
 
 Edit `public_html/config.json` locally or `/choir.unclecheah.com/config.json` on the host. Reload the page to apply changes.
+
+`events.defaultTime` is a 24-hour Singapore time including seconds. It defaults to `10:00:00`. `events.roles` sets Role suggestions and defaults to Conductor, Cantor and Organist. `hymns.types` supplies both the initial rows and the Hymn type suggestions in order. The example lists Entrance, Psalm, POG, Communion, Thanksgiving and Recessional. An explicit empty array starts with no hymns. The frontend shares one config request between the editor and theme switcher, with bundled example defaults when settings are missing.
 
 The palette button cycles through `theme.available` in order. The browser remembers the selection and uses `theme.default` for new visitors. Midnight & Brass (`midnight`) is the default. The other themes are Parchment (`parchment`), Amethyst (`amethyst`), and Sea Glass (`sea-glass`). A list with one theme hides the button. Older `dark` and `light` settings and stored preferences map to `midnight` and `parchment`.
 

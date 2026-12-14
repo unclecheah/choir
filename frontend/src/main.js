@@ -6,8 +6,10 @@ import { AuthClient } from './components/login-modal/AuthClient.js';
 import { LoginModal } from './components/login-modal/LoginModal.js';
 import { AccountAccessDialog } from './components/login-modal/AccountAccessDialog.js';
 import { ThemeCycle } from './components/ThemeCycle.js';
+import { DatePicker } from './components/date-picker/DatePicker.js';
 import { EventClient } from './features/events/EventClient.js';
 import { EventList } from './features/events/EventList.js';
+import { EventEditor } from './features/events/editor/EventEditor.js';
 import './styles/auth-bar.css';
 
 const logoUrl = '/images/uc-marble-sm.png';
@@ -19,19 +21,23 @@ const loginButton = document.getElementById('open-login');
 const logoutButton = document.getElementById('logout');
 const manageButton = document.getElementById('manage-access');
 const addEventButton = document.getElementById('add-event');
+const eventDate = new DatePicker(document.getElementById('event-date'));
 const eventActions = document.getElementById('event-admin-actions');
 const currentUser = document.getElementById('current-user');
 const authStatus = document.getElementById('auth-status');
 const theme = new ThemeCycle(document.getElementById('cycle-theme'));
+const eventClient = new EventClient('/api/index.php?resource=events', refreshSession);
 const eventList = new EventList({
 	list: document.getElementById('choir-events'),
-	date: document.getElementById('event-date'),
+	date: eventDate,
 	status: document.getElementById('event-status'),
-	client: new EventClient('/api/index.php?resource=events', refreshSession),
+	client: eventClient,
 	waitOverlay,
 });
 let options = { signUpModes: [] };
 let sessionUser;
+let eventEditor;
+let config = {};
 
 const login = new LoginModal({
 	client,
@@ -75,6 +81,7 @@ async function applySession(state) {
 	showAuthStatus();
 	const previousUser = sessionUser;
 	sessionUser = state.user;
+	if (!isAdmin || sessionUser.id !== previousUser?.id) eventEditor?.close();
 	if (!state.user) {
 		eventList.clear();
 	} else if (sessionUser.id !== previousUser?.id || sessionUser.role !== previousUser?.role) {
@@ -102,8 +109,18 @@ function openMailLink() {
 	return true;
 }
 
+async function loadSettings() {
+	try {
+		const response = await fetch('/config.json', { cache: 'no-store', mode: 'same-origin' });
+		if (response.ok) config = await response.json() ?? {};
+	} catch {
+		// The theme and event editor have bundled defaults.
+	}
+	theme.configure(config.theme);
+}
+
 async function loadApp() {
-	const [session] = await waitOverlay.run(() => Promise.allSettled([client.state(), background.showRandom(), theme.load()]));
+	const [session] = await waitOverlay.run(() => Promise.allSettled([client.state(), background.showRandom(), loadSettings()]));
 	if (session.status === 'rejected') {
 		showAuthStatus(session.reason.message);
 		loginButton.hidden = false;
@@ -115,7 +132,26 @@ async function loadApp() {
 	if (!openMailLink() && !session.value.user) login.open();
 }
 
+async function addEvent() {
+	if (sessionUser?.role !== 'admin' || !eventDate.reportValidity()) return;
+	const admin = sessionUser.id;
+	let books;
+	try {
+		({ books } = await waitOverlay.run(() => eventClient.catalogue()));
+	} catch (error) {
+		if (error.status === 401 || error.status === 403) {
+			if (sessionUser?.id === admin) showAuthStatus(error.message);
+			return;
+		}
+		// The draft remains usable with manual titles when the file list is unavailable.
+	}
+	if (sessionUser?.id !== admin || sessionUser.role !== 'admin') return;
+	eventEditor ??= new EventEditor(config);
+	eventEditor.open({ date: eventDate.date, books });
+}
+
 loginButton.addEventListener('click', () => login.open());
+addEventButton.addEventListener('click', () => void addEvent());
 manageButton.addEventListener('click', () => void access.open(options));
 logoutButton.addEventListener('click', async () => {
 	try {

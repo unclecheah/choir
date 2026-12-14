@@ -20,6 +20,25 @@ final class EventMedia
 		$this->audioExt = array_unique(array_filter($extensions, static fn($extension) => is_string($extension) && preg_match('/^[a-z0-9]+$/D', $extension)));
 	}
 
+	public function scoreCatalogue(): array
+	{
+		$books = ['Hymns' => [], 'Psalms' => []];
+		foreach (array_keys($books) as $book) {
+			$directory = 'music/scores/' . $book;
+			foreach ($this->filenames($directory) as $file) {
+				if (!str_ends_with(strtolower($file), '.pdf')) {
+					continue;
+				}
+				$title = substr($file, 0, -4);
+				if ($this->isFilename($title) && $this->path($directory . '/' . $file) !== null) {
+					$books[$book][] = $title;
+				}
+			}
+			sort($books[$book], SORT_NATURAL | SORT_FLAG_CASE);
+		}
+		return $books;
+	}
+
 	public function hymn(array $hymn): array
 	{
 		$title = $hymn['title'] ?? '';

@@ -1,9 +1,9 @@
 import Collapse from 'bootstrap/js/dist/collapse.js';
 import { EventDetails } from './EventDetails.js';
+import { singaporeToday } from '../../components/date-picker/date.js';
 import './event-list.css';
 
 const timeZone = 'Asia/Singapore';
-const calendarDate = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
 const eventDate = new Intl.DateTimeFormat('en-SG', { timeZone, day: 'numeric', month: 'short', year: 'numeric' });
 const eventTime = new Intl.DateTimeFormat('en-SG', { timeZone, hour: 'numeric', minute: '2-digit', hour12: true });
 
@@ -23,14 +23,13 @@ export class EventList {
 		this.#status = status;
 		this.#client = client;
 		this.#wait = waitOverlay;
-		date.addEventListener('change', () => this.#load());
+		date.input.addEventListener('change', () => this.#load());
 		status.querySelector('button').addEventListener('click', () => this.#load());
 	}
 
 	start(adminActions = null) {
 		this.#adminActions = adminActions;
-		const fields = Object.fromEntries(calendarDate.formatToParts().map(({ type, value }) => [type, value]));
-		this.#date.value = `${fields.year}-${fields.month}-${fields.day}`;
+		this.#date.setValue(singaporeToday());
 		return this.#load();
 	}
 
@@ -57,8 +56,8 @@ export class EventList {
 	}
 
 	async #load() {
-		if (!this.#date.reportValidity()) return;
-		const from = this.#date.value;
+		const from = this.#date.date;
+		if (!from) return;
 		this.clear();
 		this.#requests = new AbortController();
 		const { signal } = this.#requests;

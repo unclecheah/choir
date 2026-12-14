@@ -29,14 +29,7 @@ export class ThemeCycle {
 		});
 	}
 
-	async load() {
-		let config;
-		try {
-			const response = await fetch('/config.json', { cache: 'no-store', mode: 'same-origin' });
-			if (response.ok) config = (await response.json())?.theme;
-		} catch {
-			// Use the bundled example settings when the host config is unavailable.
-		}
+	configure(config) {
 		this.#palettes = config?.palettes;
 		const available = Array.isArray(config?.available) ? config.available.map(themeId).filter(Boolean) : [];
 		if (available.length) this.#available = [...new Set(available)];

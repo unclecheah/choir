@@ -101,6 +101,7 @@
 - date and time (dd Mmm yyyy hh:mm:ss)
 - note
 - google calendar id (display only)
+  - refer to /choir design/gcal for implementation
 - roles
   - drag grip for re-ordering
   - role, person

@@ -15,6 +15,10 @@ export class EventClient {
 		return this.#request({ action: 'detail', id }, signal);
 	}
 
+	catalogue() {
+		return this.#request({ action: 'catalogue' });
+	}
+
 	async #request(parameters, signal) {
 		const url = new URL(this.#endpoint);
 		for (const [name, value] of Object.entries(parameters)) url.searchParams.set(name, value);
@@ -23,14 +27,18 @@ export class EventClient {
 		let data;
 		try {
 			response = await fetch(url, options);
-			if (response.status === 401 && !signal.aborted && await this.#refreshSession()) {
+			if (response.status === 401 && !signal?.aborted && await this.#refreshSession()) {
 				response = await fetch(url, options);
 			}
 			data = await response.json();
 		} catch {
 			throw new Error('Could not reach the choir events service.');
 		}
-		if (!response.ok) throw new Error(data?.error ?? 'Could not load choir events.');
+		if (!response.ok) {
+			const error = new Error(data?.error ?? 'Could not load choir events.');
+			error.status = response.status;
+			throw error;
+		}
 		return data;
 	}
 }

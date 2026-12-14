@@ -57,8 +57,12 @@
 		"signUp": false,
 		"signUpModes": ["approval", "invitation"]
 	},
+	"events": {
+		"defaultTime": "10:00:00",
+		"roles": ["Conductor", "Cantor", "Organist"]
+	},
 	"hymns": {
-		"types": [],
+		"types": ["Entrance", "Psalm", "POG", "Communion", "Thanksgiving", "Recessional"],
 		"defaultHymn": null
 	},
 	"litClr": [

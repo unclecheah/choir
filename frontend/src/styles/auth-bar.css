@@ -58,13 +58,16 @@ a { text-decoration: none; }
 }
 
 .event-date input {
+	width: 10.5rem;
 	min-height: 42px;
-	padding: 7px 9px;
+	padding: 7px 42px 7px 9px;
 	border: 1px solid var(--choir-control);
 	border-radius: 8px;
 	background: var(--choir-row);
 	color: var(--bs-body-color);
 }
+
+.event-date input:user-invalid { border-color: var(--bs-danger-text-emphasis); }
 
 .auth-bar__actions button {
 	min-height: 42px;
