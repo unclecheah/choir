@@ -4,7 +4,7 @@
 		<meta charset="utf-8">
 		<meta name="viewport" content="width=device-width, initial-scale=1">
 		<link rel="icon" type="image/png" href="/images/uc-marble-sm.png">
-		<title>Choir</title>
+		<title>CD Choir</title>
 	</head>
 	<body class="with-viewport-background">
 		<img id="viewport-background" class="viewport-background" alt="" aria-hidden="true" hidden>
@@ -43,10 +43,11 @@
 		</div>
 		<template id="event-admin-actions">
 			<div class="event-actions" role="group" aria-label="Event actions">
+				<span role="alert" hidden></span>
 				<button type="button" class="event-action" data-action="combine" disabled>
 					<i class="bi bi-files" aria-hidden="true"></i> Combine hymns
 				</button>
-				<button type="button" class="event-action" data-action="edit" disabled>
+				<button type="button" class="event-action" data-action="edit" aria-haspopup="dialog">
 					<i class="bi bi-pencil-square" aria-hidden="true"></i> Edit
 				</button>
 				<button type="button" class="event-action" data-action="delete" disabled>

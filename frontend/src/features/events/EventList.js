@@ -15,22 +15,30 @@ export class EventList {
 	#wait;
 	#details = new EventDetails();
 	#adminActions;
+	#onEdit;
 	#requests;
+	#savedId = null;
 
-	constructor({ list, date, status, client, waitOverlay }) {
+	constructor({ list, date, status, client, waitOverlay, onEdit }) {
 		this.#list = list;
 		this.#date = date;
 		this.#status = status;
 		this.#client = client;
 		this.#wait = waitOverlay;
+		this.#onEdit = onEdit;
 		date.input.addEventListener('change', () => this.#load());
-		status.querySelector('button').addEventListener('click', () => this.#load());
+		status.querySelector('button').addEventListener('click', () => this.#load(this.#savedId));
 	}
 
 	start(adminActions = null) {
 		this.#adminActions = adminActions;
 		this.#date.setValue(singaporeToday());
 		return this.#load();
+	}
+
+	showSaved({ date, id }) {
+		this.#date.setValue(date);
+		return this.#load(id);
 	}
 
 	clear() {
@@ -55,26 +63,39 @@ export class EventList {
 		this.#status.hidden = !message;
 	}
 
-	async #load() {
+	async #load(savedId = null) {
 		const from = this.#date.date;
 		if (!from) return;
 		this.clear();
+		this.#savedId = savedId;
 		this.#requests = new AbortController();
 		const { signal } = this.#requests;
 		try {
 			await this.#wait.run(async () => {
-				const { events } = await this.#client.list(from, signal);
+				const { events } = await this.#client.list(from, signal, savedId);
 				if (signal.aborted) return;
+				if (savedId !== null && !events.some(event => event.id === savedId)) {
+					this.#setStatus('Event saved, but it is no longer listed on this date.', true);
+					return;
+				}
 				if (!events.length) {
 					this.#setStatus('No events on or after this date.');
 					return;
 				}
 				this.#list.append(...events.map(event => this.#card(event, signal)));
-				const first = this.#list.querySelector('.accordion-collapse');
-				Collapse.getOrCreateInstance(first, { toggle: false }).show();
+				const panel = this.#list.querySelector(savedId === null ? '.accordion-collapse' : `#choir-event-${savedId}`);
+				if (savedId !== null) {
+					panel.addEventListener('shown.bs.collapse', () => {
+						if (signal.aborted) return;
+						const button = panel.previousElementSibling.querySelector('button');
+						button.focus({ preventScroll: true });
+						panel.parentElement.scrollIntoView({ block: 'nearest' });
+					}, { once: true });
+				}
+				Collapse.getOrCreateInstance(panel, { toggle: false }).show();
 			});
 		} catch (error) {
-			if (!signal.aborted) this.#setStatus(error.message, true);
+			if (!signal.aborted) this.#setStatus((savedId === null ? '' : 'Event saved. ') + error.message, true);
 		}
 	}
 
@@ -135,7 +156,7 @@ export class EventList {
 				if (signal.aborted) return;
 				for (const player of body.querySelectorAll('audio')) player.pause();
 				body.replaceChildren(this.#details.render(event));
-				if (this.#adminActions) body.append(this.#adminActions.content.cloneNode(true));
+				if (this.#adminActions) body.append(this.#actions(id, signal));
 				open?.();
 			});
 		} catch (error) {
@@ -151,5 +172,21 @@ export class EventList {
 			body.replaceChildren(message, retry);
 			open?.();
 		}
+	}
+
+	#actions(id, signal) {
+		const actions = this.#adminActions.content.cloneNode(true);
+		const errorMessage = actions.querySelector('[role="alert"]');
+		actions.querySelector('[data-action="edit"]').addEventListener('click', async () => {
+			errorMessage.hidden = true;
+			try {
+				await this.#onEdit(id, signal);
+			} catch (error) {
+				if (signal.aborted) return;
+				errorMessage.textContent = error.message;
+				errorMessage.hidden = false;
+			}
+		});
+		return actions;
 	}
 }

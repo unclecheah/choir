@@ -10,7 +10,9 @@
 | `frontend/src/components/date-picker/` | Shared month grid, Singapore date helpers and optional 24-hour time fields for the header and event editor. |
 | `frontend/src/components/SortableRows.js` | Reorders list items by grip with pointer and keyboard input. Scrolls the enclosing form when dragging near its edges. |
 | `frontend/src/components/searchable-input/` | `SuggestionList` shares one listbox across the editor's free-text comboboxes and handles filtering, positioning and selection. |
-| `frontend/src/features/events/editor/` | Shared Add/Edit Event dialog, editable role and hymn rows, and responsive form styles. Admins can preview Add Event. |
+| `frontend/src/features/events/editor/` | Shared admin Add/Edit Event dialog, editable role and hymn rows, validation and saving. |
+| `frontend/src/features/events/editor/EventDraft.js` | Checks the form, shows field errors and compares current values and row order with the opening draft. |
+| `frontend/src/features/events/editor/DiscardDialog.js` | Themed confirmation for closing a changed event. Keep editing is the default. |
 | `frontend/src/styles/` | Choir styles shared across features. |
 | `frontend/src/styles/themes.css` | Applies the current palette to Bootstrap, page controls, and account dialogs. The event styles use the same colours. |
 | `public_html/api/index.php` | Public PHP entry point. Loads the backend bootstrap from the filesystem. |
@@ -19,10 +21,14 @@
 | `public_html/images/` | Site artwork. `uc-marble-sm.png` is the site favicon. `backgrounds/` holds the selectable backgrounds. |
 | `public_html/data/music/`, `public_html/data/ppt/` | Public files served directly by the host. |
 | `backend/bootstrap.php` | Private PHP entry point. Routes background, authentication, and event requests. |
-| `backend/src/` | PHP classes grouped by feature. `Auth/` handles authentication, `Events/` reads legacy events and resolves media, and `Media/BackgroundImages.php` lists viewport images. |
+| `backend/src/` | PHP classes grouped by feature. `Auth/` handles authentication, `Events/` reads and saves events and resolves media, and `Media/BackgroundImages.php` lists viewport images. |
+| `backend/src/Events/EventInput.php` | Validates the admin save payload and filters empty pairs. |
+| `backend/src/Events/EventStore.php` | Reads event lists, details and revisions and saves the event and its ordered rows in one transaction. |
 | `backend/config/local.example.php` | Sample private MySQL, session cookie, and mail settings. |
 | `backend/database/migrations/auth.sql` | MySQL schema for authentication. Existing event, role, and hymn schema references are in the sibling `choir design` folder. |
 | `backend/bin/auth.php` | CLI commands to migrate the authentication schema, create active admin or member accounts, and prune expired authentication records. |
+| `backend/bin/events.php` | CLI commands to check the legacy event tables and prepare the database for event saves. |
+| `backend/src/Events/EventMigration.php` | Checks event columns, storage engines, keys and row integrity. Applies only the missing event ID and ordering changes. |
 
 ## Development
 
@@ -159,23 +165,79 @@ In the shared host's private `backend/config/local.php`, set `auth.base_url` to 
 
 The signed-in page starts at today's date in Asia/Singapore. It lists up to `maxEvents` in one accordion from midnight on the selected date, earliest first, including any events earlier that same day. Hover over a header to see its event ID. The page loads the first event through the shared wait overlay and opens it when its details are ready. When another event is selected, the current card stays open until the new details arrive. Changing the date clears the previous list and opens the first result for the new date.
 
-The 8px stripe at the start of each event header shows the liturgical colour. The expanded event shows roles, hymns, notes, and available event files. The role and person columns align with the hymn type and title columns, with a fixed 140px width for role and type. When the table's available width is 40rem or less, each role and hymn stacks its fields vertically. A music file icon identifies linked scores. An external general recording uses an icon link with an accessible name.
+The 8px stripe at the start of each event header shows the liturgical colour. The expanded event shows Notes, Roles, Hymns and available event files in that order. Nonempty notes have a 3px vertical bar in the theme's heading colour. The role and person columns align with the hymn type and title columns, with a fixed 140px width for role and type. When the table's available width is 40rem or less, each role and hymn stacks its fields vertically. A music file icon identifies linked scores. An external general recording uses an icon link with an accessible name.
 
 The title bar, event container, and event cards use fixed padding. Event headers and bodies share a 16px side inset.
 
-Admins can open **Add Event** next to the date picker. **Combine hymns**, **Edit**, and **Delete** remain disabled at the bottom right of each expanded event. `main.js` checks the session role and passes the admin actions template from `frontend/index.html` to `EventList`. Members see only the event details and file links.
+Admins can open **Add Event** next to the date picker or **Edit** at the bottom of an expanded event. **Combine hymns** and **Delete** remain disabled. `main.js` checks the session role and passes the admin actions template from `frontend/index.html` to `EventList`. Members see only the event details and file links.
 
-| Request | Reads |
+| Request | Behaviour |
 | --- | --- |
 | `GET /api/index.php?resource=events&action=list&from=YYYY-MM-DD` | Summary fields from `events`, sorted by local `timestamp` then `id`. |
 | `GET /api/index.php?resource=events&action=detail&id=123` | The event note and rows from `roles` and `hymns` for `eventid = 123`, ordered by each row's `id`. |
+| `GET /api/index.php?resource=events&action=editor&id=123` | Admins only. `EventStore::editor()` reads the event ID, title, Singapore date and time, note, Calendar ID, last modification time and ordered rows in one transaction. Includes child IDs and legacy hymn book values. |
 | `GET /api/index.php?resource=events&action=catalogue` | Admins only. `EventMedia::scoreCatalogue()` returns PDF filename stems in `books.Hymns` and `books.Psalms`, retaining catalogue tags. |
+| `POST /api/index.php?resource=events&action=save` | Admins only. Requires a JSON body and the session's `X-CSRF-Token`. Returns the saved event ID and Singapore date. |
 
-All three routes require an active session and use the existing MySQL connection settings. The legacy `events.timestamp` column is a Singapore-local `DATETIME`. The event screen reads the existing schema directly.
+All routes require an active session and use the existing MySQL connection settings. The legacy `events.timestamp` column is a Singapore-local `DATETIME`.
+
+### Event database preparation
+
+The CLI uses the connection in `backend/config/local.php`. From the project root, run the read-only check on the test database first.
+
+```powershell
+php backend/bin/events.php check
+```
+
+Check the configured host and the reported database name. Back up the three tables and pause other writers before preparing them. Replace `DATABASE_NAME` with the exact connected database name. Each ALTER commits separately. If interrupted, run the check again to see the remaining work.
+
+```powershell
+php backend/bin/events.php prepare DATABASE_NAME
+php backend/bin/events.php check
+```
+
+Both commands check all three existing InnoDB tables. Incompatible columns or keys, duplicate positions and orphaned children block preparation. Missing event titles or dates, people without roles and hymn titles without types produce warnings. The commands leave legacy field values and row numbering intact.
+
+Preparation adds `AUTO_INCREMENT` to the existing `events.id` primary key and adds `PRIMARY KEY (eventid, id)` to `roles` and `hymns` where missing. It then verifies the definitions and row counts. Repeating preparation on a ready database performs no schema changes. Event IDs may have gaps. Each child ID represents a position within its own event and table.
+
+#### Live migration in phpMyAdmin
+
+Use this procedure once for the legacy schema, before enabling the new editor. The CLI above is an alternative. Confirm the selected host and database, pause writes on the old site and keep them paused through verification. Avoid running the old `MAX(id) + 1` writer alongside the new editor.
+
+1. In phpMyAdmin select the live database, choose **Export → Custom → SQL**, select `events`, `roles` and `hymns`, include **structure and data**, then download the file privately. Verify it restores into a separate empty database and compare the counts below. A shell alternative is `mysqldump -u USER -p --single-transaction --no-tablespaces --result-file=choir-events-before.sql DATABASE_NAME events roles hymns` from a private directory.
+2. Run the following read-only SQL in the SQL tab. Save the results. Check the database name, three InnoDB tables, signed `INT NOT NULL` ID fields and existing primary key on `events(id)`. Check that `events.id` has no custom default or comment. Stop for unexpected keys or constraints, or if any of the last five queries returns rows. Review those records before changing the schema.
+
+```sql
+SELECT DATABASE() AS target_database;
+SHOW CREATE TABLE events;
+SHOW CREATE TABLE roles;
+SHOW CREATE TABLE hymns;
+SELECT (SELECT COUNT(*) FROM events) AS event_count,
+       (SELECT COUNT(*) FROM roles) AS role_count,
+       (SELECT COUNT(*) FROM hymns) AS hymn_count,
+       (SELECT MAX(id) FROM events) AS highest_event_id;
+SELECT id FROM events WHERE id <= 0 OR id = 2147483647;
+SELECT eventid, id, COUNT(*) FROM roles GROUP BY eventid, id HAVING COUNT(*) > 1;
+SELECT eventid, id, COUNT(*) FROM hymns GROUP BY eventid, id HAVING COUNT(*) > 1;
+SELECT r.eventid FROM roles r LEFT JOIN events e ON e.id = r.eventid WHERE e.id IS NULL;
+SELECT h.eventid FROM hymns h LEFT JOIN events e ON e.id = h.eventid WHERE e.id IS NULL;
+```
+
+3. Run only the missing changes, one statement at a time. Skip the first if `events.id` already has `AUTO_INCREMENT`. Skip a child table if it already has the exact composite primary key. Each statement commits independently and may lock or rebuild the table. Stop on error and repeat the checks before continuing.
+
+```sql
+ALTER TABLE events MODIFY COLUMN id INT NOT NULL AUTO_INCREMENT;
+ALTER TABLE roles ADD PRIMARY KEY (eventid, id);
+ALTER TABLE hymns ADD PRIMARY KEY (eventid, id);
+```
+
+4. Repeat step 2. Confirm unchanged counts and highest ID, the three expected key definitions and `AUTO_INCREMENT` on `events.id`. Check the next ID is above the highest existing ID with `SHOW TABLE STATUS LIKE 'events';`. Reopen an existing event and check its rows before allowing writes. If recovery is necessary, keep writes paused and verify the backup in a separate schema before replacing anything. SQL `ROLLBACK` cannot undo these alterations.
 
 ### Event editor
 
-`main.js` creates one `EventEditor` on the first admin Add Event click. The form opens with the selected date and the configured Singapore time. It accepts a title, date and time, multiline note, roles and hymns. Supplying an ID to `open()` switches the same form to its Edit layout, with a read-only Google Calendar ID when available. Loading existing events into the editor is deferred to Stage 4.
+`main.js` creates one `EventEditor` for both workflows. **Add Event** starts with the selected date and configured Singapore time. **Edit** uses the ID bound to the current card when `EventList` renders its actions. Each click requests fresh editor data and displays the event ID, title, date and time including seconds, multiline note, read-only Google Calendar ID when available, roles and hymns. Empty lists stay empty on Edit. The draft keeps the event ID and revision. Each row retains its original ID and any hymn book value during reordering.
+
+If an event cannot be read, the card stays open and displays the error beside its actions. Click **Edit** again to retry. The editor never falls back to the accordion's earlier copy. Refreshing the list aborts pending edit requests. The member detail response omits the Calendar ID, modification time and row metadata.
 
 The header and editor both use `DatePicker`. Type `27 Dec 2026` in the header or `27 Dec 2026 10:00:00` in the editor. The calendar button or Alt+Down opens the month grid. Arrow keys move between dates and Enter selects one. Selecting a header date refreshes the list immediately using `YYYY-MM-DD`. In the editor, **Done** applies the date and time to the draft. Escape dismisses the picker without committing its selection. The dates and times stay in Singapore time regardless of browser time zone.
 
@@ -183,11 +245,19 @@ The header and editor both use `DatePicker`. Type `27 Dec 2026` in the header or
 
 `EventSuggestions` shows every configured Role and Hymn type on focus. Person is plain text. Hymn suggestions start after two characters and match every whitespace-separated term anywhere in the title, in any order and case. A Psalm type or a search starting with “Psalm” puts Psalms first. Other searches put Hymns first. Both books remain searchable. Select by click, tap or Up/Down and Enter. Escape dismisses the open list. Free text is always allowed.
 
-The editor requests a fresh catalogue under the wait overlay each time Add Event opens. Searches run locally. Missing files or a service outage leave manual entry available with a notice. An authentication or permission denial prevents the editor from opening.
+The editor requests a fresh catalogue under the wait overlay for both Add and Edit. Searches run locally. If only the catalogue is unavailable, manual entry remains available with a notice. An authentication or permission denial prevents the editor from opening.
 
-The 360–800px panel uses the current theme and shared dialog fade. Its body scrolls between the header and footer. Cancel and Escape discard the preview and return focus to the opener without refreshing the accordion. Outside clicks are ignored. Submission is disabled and the preview makes no writes.
+The 360–800px panel uses the current theme and shared dialog fade. Its body scrolls between the header and footer. Outside clicks are ignored.
 
-Next steps are admin editing reads (Stage 4), then validation and discard confirmation (Stage 5). Saving, Calendar sync, deletion and score generation are separate work.
+**Check** validates the draft locally, shows inline errors and focuses the first invalid field. The footer reports how many fields need attention. Title and a valid Singapore date and time are required. Past dates and duplicate entries are allowed. Person requires Role and a hymn title requires Hymn type. A role without a person or a hymn type without a title is a valid placeholder. Free-text titles need no matching PDF. Text lengths follow the legacy column limits.
+
+**Cancel** or Escape compares the current fields and ordered rows with their opening values. Completely blank pairs are ignored. An unchanged or restored draft closes immediately. Otherwise **Keep editing** (also Escape in the confirmation) preserves the draft and **Discard changes** closes it. Escape dismisses an open suggestion list or calendar first. Closing returns focus to the opener without refreshing the date filter or accordion. A change of admin account or loss of admin access dismisses the editor and clears its draft.
+
+**Add Event** and **Save Changes** run the same checks and submit once under the wait overlay. The server validates the draft again, skips blank pairs and requires a type even for legacy hymn titles. An add sends a null ID. An edit sends the existing ID and the revision from the editor read. The revision covers all event fields and ordered child rows, including book values. A locked reread detects conflicts even within one second. A conflict returns HTTP 409 and leaves the draft open for copying before reopening the latest event.
+
+The transaction inserts an event or updates its existing ID in place, sets `updated` in Singapore time and writes both child lists from position 1. Existing Calendar IDs stay untouched. The server looks up each retained hymn's book by its original position in this event. New hymns have a null book. Failed writes roll back. The client never automatically repeats a POST. After success the header switches to the saved date and the accordion opens the saved ID. An optional `id` on the list request reserves the last slot if needed to include the saved event on that date.
+
+Calendar sync, event deletion and score generation remain separate work.
 
 ### Runtime configuration
 

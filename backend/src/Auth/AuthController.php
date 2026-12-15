@@ -40,7 +40,7 @@ final class AuthController
 			$this->features = AuthConfig::features($this->webRoot);
 			$this->session = new AuthSession($this->config['auth'] ?? []);
 
-			$input = $method === 'POST' ? $this->postInput() : [];
+			$input = $method === 'POST' ? $this->session->postInput() : [];
 			$result = $this->dispatch($action, $input);
 			echo json_encode($result + ['csrfToken' => $this->session->csrf()], JSON_THROW_ON_ERROR);
 		} catch (AuthProblem $error) {
@@ -51,27 +51,6 @@ final class AuthController
 			http_response_code(503);
 			echo '{"error":"Sign-in is temporarily unavailable."}';
 		}
-	}
-
-	private function postInput(): array
-	{
-		$csrf = $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '';
-		if (!hash_equals($this->session->csrf(), $csrf)) {
-			throw new AuthProblem(403, 'This request expired. Refresh the page and try again.');
-		}
-		$contentType = strtolower(trim(explode(';', $_SERVER['CONTENT_TYPE'] ?? '')[0]));
-		if ($contentType !== 'application/json') {
-			throw new AuthProblem(415, 'Expected a JSON request.');
-		}
-		$body = file_get_contents('php://input', false, null, 0, 16385);
-		if ($body === false || strlen($body) > 16384) {
-			throw new AuthProblem(413, 'Request is too large.');
-		}
-		$decoded = json_decode($body, true);
-		if (!is_array($decoded)) {
-			throw new AuthProblem(400, 'The request is invalid.');
-		}
-		return $decoded;
 	}
 
 	private function dispatch(string $action, array $input): array

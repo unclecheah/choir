@@ -110,7 +110,9 @@ export class SuggestionList {
 
 	#position() {
 		if (!this.#input) return;
-		const rect = this.#input.getBoundingClientRect();
+		// Leave room for validation text below the active input.
+		const anchor = this.#input.hasAttribute('aria-invalid') ? this.#input.parentElement : this.#input;
+		const rect = anchor.getBoundingClientRect();
 		const bounds = this.#viewport.getBoundingClientRect();
 		if (rect.bottom <= bounds.top || rect.top >= bounds.bottom) return this.close();
 		const screen = window.visualViewport;

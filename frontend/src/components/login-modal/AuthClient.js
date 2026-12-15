@@ -14,6 +14,10 @@ export class AuthClient {
 		return this.#request(action);
 	}
 
+	jsonHeaders() {
+		return { 'Content-Type': 'application/json', 'X-CSRF-Token': this.#csrfToken };
+	}
+
 	async submit(action, fields = {}) {
 		if (!this.#csrfToken) {
 			await this.state();
@@ -27,7 +31,7 @@ export class AuthClient {
 		const options = { mode: 'same-origin', credentials: 'same-origin', cache: 'no-store' };
 		if (fields !== undefined) {
 			options.method = 'POST';
-			options.headers = { 'Content-Type': 'application/json', 'X-CSRF-Token': this.#csrfToken };
+			options.headers = this.jsonHeaders();
 			options.body = JSON.stringify(fields);
 		}
 

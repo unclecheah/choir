@@ -4,6 +4,8 @@ import { validTime } from '../../../components/date-picker/date.js';
 import { events } from '../../../../../public_html/config.example.json';
 import { EventRows } from './EventRows.js';
 import { EventSuggestions } from './EventSuggestions.js';
+import { EventDraft } from './EventDraft.js';
+import { DiscardDialog } from './DiscardDialog.js';
 import './event-editor.css';
 
 export class EventEditor {
@@ -14,14 +16,21 @@ export class EventEditor {
 	#roles;
 	#hymns;
 	#suggestions;
+	#draft;
+	#save;
+	#onSaved;
+	#submit;
+	#discard = new DiscardDialog(() => this.close());
 
-	constructor(config = {}) {
+	constructor(config, { save, onSaved }) {
+		this.#save = save;
+		this.#onSaved = onSaved;
 		const defaultTime = validTime(config.events?.defaultTime) ? config.events.defaultTime : events.defaultTime;
 		this.#dialog.className = 'event-editor login-modal--fade';
 		this.#dialog.setAttribute('aria-labelledby', 'event-editor-heading');
 		this.#dialog.setAttribute('aria-describedby', 'event-editor-status');
 		this.#dialog.innerHTML = `
-			<form class="event-editor__panel" autocomplete="off">
+			<form class="event-editor__panel" autocomplete="off" novalidate>
 				<header class="event-editor__header">
 					<h2 id="event-editor-heading"></h2>
 					<span data-event-id></span>
@@ -50,46 +59,54 @@ export class EventEditor {
 					</section>
 				</div>
 				<footer class="event-editor__footer">
-					<p id="event-editor-status" role="status">Preview only. Changes won’t be saved.</p>
+					<p id="event-editor-status" role="status"></p>
+					<button class="event-action" type="button" data-check>Check</button>
 					<button class="event-action" type="button" data-cancel>Cancel</button>
-					<button class="event-action" type="submit" disabled></button>
+					<button class="event-action" type="submit"></button>
 				</footer>
 			</form>`;
 		this.#form = this.#dialog.querySelector('form');
+		this.#submit = this.#form.querySelector('[type="submit"]');
 		const body = this.#form.querySelector('.event-editor__body');
 		this.#start = new DatePicker(this.#form.elements.start, { defaultTime });
 		this.#suggestions = new EventSuggestions(this.#dialog, body, config);
 		this.#roles = new EventRows(body, 'role', this.#suggestions);
 		this.#hymns = new EventRows(body, 'hymn', this.#suggestions);
+		this.#draft = new EventDraft(this.#form, this.#roles, this.#hymns);
 		this.#dialog.addEventListener('close', () => {
 			if (this.#dialog.open) return;
+			this.#draft.clear();
 			this.#suggestions.setCatalogue(null);
 			this.#roles.reset([]);
 			this.#hymns.reset([]);
 			this.#form.reset();
 		});
-		this.#form.addEventListener('submit', event => event.preventDefault());
-		this.#form.querySelector('[data-cancel]').addEventListener('click', () => this.close());
+		this.#form.addEventListener('submit', event => {
+			event.preventDefault();
+			void this.#saveDraft();
+		});
+		this.#form.querySelector('[data-check]').addEventListener('click', () => this.#draft.check());
+		this.#form.querySelector('[data-cancel]').addEventListener('click', () => this.#requestClose());
 		this.#dialog.addEventListener('cancel', event => {
 			event.preventDefault();
-			this.close();
+			this.#requestClose();
 		});
 		document.body.append(this.#dialog);
 	}
 
-	open({ id = null, date, time, title = '', note = '', gcalid = '', roles = [], hymns = [], books }) {
+	open({ id = null, date, time, title, note, gcalid, revision, roles = [], hymns = [], books }) {
 		if (this.#dialog.open || this.#fade.closing) return;
 		const editing = id !== null;
 		this.#form.querySelector('h2').textContent = editing ? 'Edit Event' : 'Add Event';
 		this.#form.querySelector('[data-event-id]').textContent = editing ? `#${id}` : '';
-		this.#form.querySelector('[type="submit"]').textContent = editing ? 'Save Changes' : 'Add Event';
+		this.#submit.textContent = editing ? 'Save Changes' : 'Add Event';
 		this.#form.querySelector('[data-calendar-id]').hidden = !gcalid;
 
 		const fields = this.#form.elements;
-		fields.title.value = title;
+		fields.title.value = title ?? '';
 		this.#start.setValue(date, time);
-		fields.note.value = note;
-		fields.gcalid.value = gcalid;
+		fields.note.value = note ?? '';
+		fields.gcalid.value = gcalid ?? '';
 		this.#suggestions.setCatalogue(books);
 		this.#roles.reset(editing ? roles : [{}]);
 		this.#hymns.reset(editing ? hymns : this.#suggestions.defaultHymns());
@@ -97,10 +114,36 @@ export class EventEditor {
 			? 'Type at least two characters to search scores, or enter your own title.'
 			: 'Score suggestions are unavailable. You can still enter your own titles.';
 		this.#form.querySelector('.event-editor__body').scrollTop = 0;
+		this.#draft.begin(id, revision);
 		this.#fade.open();
 	}
 
+	async #saveDraft() {
+		if (this.#submit.disabled || this.#fade.closing || !this.#draft.check()) return;
+		this.#submit.disabled = true;
+		let saved;
+		try {
+			saved = await this.#save(this.#draft.values());
+			if (!this.#dialog.open || this.#fade.closing) return;
+			await this.close();
+		} catch (error) {
+			if (this.#dialog.open) this.#draft.showError(error.message);
+			return;
+		} finally {
+			this.#submit.disabled = false;
+		}
+		await this.#onSaved(saved);
+	}
+
+	#requestClose() {
+		if (this.#fade.closing || this.#submit.disabled) return;
+		if (this.#draft.changed) this.#discard.open();
+		else void this.close();
+	}
+
+	// Also used when the admin session ends. Never leave a draft visible then.
 	async close() {
+		await this.#discard.close();
 		await this.#start.close();
 		return this.#fade.close();
 	}

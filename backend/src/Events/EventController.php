@@ -24,8 +24,10 @@ final class EventController
 		ini_set('display_errors', '0');
 		header('Cache-Control: no-store');
 		try {
-			if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
-				header('Allow: GET');
+			$action = $_GET['action'] ?? 'list';
+			$method = $action === 'save' ? 'POST' : 'GET';
+			if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== $method) {
+				header('Allow: ' . $method);
 				throw new AuthProblem(405, 'Method not allowed.');
 			}
 			$private = is_file($this->configDir . '/local.php') ? require $this->configDir . '/local.php' : [];
@@ -40,11 +42,11 @@ final class EventController
 			if (!$user) {
 				throw new AuthProblem(401, 'Sign in to view choir events.');
 			}
-			session_write_close();
-			$action = $_GET['action'] ?? 'list';
-			if ($action === 'catalogue' && $user['role'] !== 'admin') {
+			if (in_array($action, ['editor', 'catalogue', 'save'], true) && $user['role'] !== 'admin') {
 				throw new AuthProblem(403, 'Administrator access is required.');
 			}
+			$input = $action === 'save' ? $session->postInput(262144) : [];
+			session_write_close();
 
 			$defaults = $this->readConfig($this->webRoot . '/config.example.json');
 			$config = $this->readConfig($this->webRoot . '/config.json') + $defaults;
@@ -55,8 +57,10 @@ final class EventController
 				$limit = 10;
 			}
 			$result = match ($action) {
-				'list' => ['events' => $events->upcoming($this->selectedDate(), $colours, $limit)],
+				'list' => ['events' => $events->upcoming($this->selectedDate(), $colours, $limit, isset($_GET['id']) ? $this->eventId() : null)],
+				'save' => ['event' => $events->save(EventInput::validate($input))],
 				'detail' => ['event' => $this->eventDetail($events, $config)],
+				'editor' => ['event' => $events->editor($this->eventId()) ?? throw new AuthProblem(404, 'This event is no longer available.')],
 				'catalogue' => ['books' => (new EventMedia($this->webRoot, $config))->scoreCatalogue()],
 				default => throw new AuthProblem(404, 'Event route not found.'),
 			};
@@ -83,12 +87,20 @@ final class EventController
 		return $from;
 	}
 
-	private function eventDetail(EventStore $events, array $config): array
+	private function eventId(): int
 	{
-		$id = filter_var($_GET['id'] ?? null, FILTER_VALIDATE_INT);
+		$id = filter_var($_GET['id'] ?? null, FILTER_VALIDATE_INT, [
+			'options' => ['min_range' => -2147483648, 'max_range' => 2147483647],
+		]);
 		if ($id === false) {
 			throw new AuthProblem(400, 'Choose a valid event.');
 		}
+		return $id;
+	}
+
+	private function eventDetail(EventStore $events, array $config): array
+	{
+		$id = $this->eventId();
 		$event = $events->detail($id) ?? throw new AuthProblem(404, 'This event is no longer available.');
 		$media = new EventMedia($this->webRoot, $config);
 		$event['hymns'] = array_map($media->hymn(...), $event['hymns']);

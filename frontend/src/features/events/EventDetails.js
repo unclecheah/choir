@@ -32,9 +32,9 @@ function detailSection(title, iconName, content) {
 export class EventDetails {
 	render(event) {
 		const content = document.createDocumentFragment();
+		if (event.note?.trim()) content.append(detailSection('NOTES', 'bi-journal-text', element('p', 'event-note', event.note)));
 		if (event.roles.length) content.append(this.#roles(event.roles));
 		if (event.hymns.length) content.append(this.#hymns(event.hymns));
-		if (event.note?.trim()) content.append(detailSection('NOTES', 'bi-journal-text', element('p', 'event-note', event.note)));
 		if (event.files?.length) {
 			const files = element('div', 'event-files');
 			for (const file of event.files) files.append(link(file.label, file.url, 'btn btn-outline-secondary btn-sm'));

@@ -72,7 +72,7 @@ export class DatePicker {
 	}
 
 	setValue(date, time = this.#defaultTime) {
-		this.input.value = displayDate(date) + (time ? ' ' + time : '');
+		this.input.value = date ? displayDate(date) + (time ? ' ' + time : '') : '';
 		this.#validate();
 	}
 

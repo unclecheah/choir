@@ -41,6 +41,26 @@ final class AuthSession
 		return $_SESSION['csrf'] ??= AuthInput::token();
 	}
 
+	public function postInput(int $limit = 16384): array
+	{
+		if (!hash_equals($this->csrf(), $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '')) {
+			throw new AuthProblem(403, 'This request expired. Refresh the page and try again.');
+		}
+		$contentType = strtolower(trim(explode(';', $_SERVER['CONTENT_TYPE'] ?? '')[0]));
+		if ($contentType !== 'application/json') {
+			throw new AuthProblem(415, 'Expected a JSON request.');
+		}
+		$body = file_get_contents('php://input', false, null, 0, $limit + 1);
+		if ($body === false || strlen($body) > $limit) {
+			throw new AuthProblem(413, 'Request is too large.');
+		}
+		$decoded = json_decode($body);
+		if (!$decoded instanceof \stdClass) {
+			throw new AuthProblem(400, 'The request is invalid.');
+		}
+		return (array) $decoded;
+	}
+
 	public function identity(): ?array
 	{
 		$identity = $_SESSION['identity'] ?? null;

@@ -66,8 +66,18 @@ export class EventRows {
 		this.#numberRows();
 	}
 
+	get pairs() {
+		return Array.from(this.#list.children, row => {
+			const [first, second] = row.querySelectorAll('input');
+			return { first, second, book: row.dataset.book, originalId: row.hasAttribute('data-row-id') ? Number(row.dataset.rowId) : null };
+		});
+	}
+
 	#append(item) {
 		const row = document.createElement('li');
+		// Keep legacy metadata attached to the row even when its position changes.
+		if (item.id != null) row.dataset.rowId = item.id;
+		if (item.book != null) row.dataset.book = item.book;
 		const key = `${this.#kind}-${++this.#sequence}`;
 		row.innerHTML = `
 			<button type="button" data-grip aria-describedby="${this.#kind}-help">
@@ -87,6 +97,13 @@ export class EventRows {
 			fields.append(field);
 			this.#suggestions.attach(input, name, fields);
 		}
+		const [first, second] = fields.querySelectorAll('input');
+		first.dataset.requiredMessage = this.#kind === 'role' ? 'Enter a role for this person.' : 'Enter a hymn type.';
+		const updateRequirement = () => {
+			first.required = Boolean(second.value.trim());
+		};
+		updateRequirement();
+		second.addEventListener('input', updateRequirement);
 		row.querySelector('[data-remove]').addEventListener('click', () => {
 			this.#sort.cancel();
 			const neighbor = row.nextElementSibling ?? row.previousElementSibling;
@@ -105,5 +122,6 @@ export class EventRows {
 			row.querySelector('[data-grip]').setAttribute('aria-label', 'Move ' + label);
 			row.querySelector('[data-remove]').setAttribute('aria-label', 'Remove ' + label);
 		});
+		this.#list.dispatchEvent(new Event('rowschanged', { bubbles: true }));
 	}
 }

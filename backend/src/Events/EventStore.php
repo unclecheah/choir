@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace Choir\Events;
 
+use Choir\Auth\AuthProblem;
 use DateTimeImmutable;
 use DateTimeZone;
 use PDO;
+use Throwable;
 
 final class EventStore
 {
@@ -16,7 +18,7 @@ final class EventStore
 	{
 	}
 
-	public function upcoming(string $from, array $colourRules, int $limit): array
+	public function upcoming(string $from, array $colourRules, int $limit, ?int $include = null): array
 	{
 		$query = $this->database->prepare(
 			'SELECT id, title, `timestamp` FROM events WHERE `timestamp` >= ? ORDER BY `timestamp`, id LIMIT ?'
@@ -24,8 +26,17 @@ final class EventStore
 		$query->bindValue(1, $from . ' 00:00:00');
 		$query->bindValue(2, $limit, PDO::PARAM_INT);
 		$query->execute();
+		$rows = $query->fetchAll();
+		// A busy date can put the saved event beyond the configured list limit.
+		if ($include !== null && count($rows) === $limit && !in_array($include, array_column($rows, 'id'))) {
+			$target = $this->database->prepare('SELECT id, title, `timestamp` FROM events WHERE id = ? AND DATE(`timestamp`) = ?');
+			$target->execute([$include, $from]);
+			if ($saved = $target->fetch()) {
+				$rows[$limit - 1] = $saved;
+			}
+		}
 		$events = [];
-		foreach ($query as $row) {
+		foreach ($rows as $row) {
 			$startsAt = new DateTimeImmutable($row['timestamp'], new DateTimeZone(self::TIMEZONE));
 			$events[] = [
 				'id' => (int) $row['id'],
@@ -36,6 +47,7 @@ final class EventStore
 		}
 		return $events;
 	}
+
 	public function detail(int $id): ?array
 	{
 		$query = $this->database->prepare('SELECT note, `timestamp` FROM events WHERE id = ?');
@@ -45,16 +57,109 @@ final class EventStore
 			return null;
 		}
 
-		$roles = $this->database->prepare('SELECT role, person FROM roles WHERE eventid = ? ORDER BY id');
-		$roles->execute([$id]);
-		$hymns = $this->database->prepare('SELECT hymntype AS type, hymn AS title FROM hymns WHERE eventid = ? ORDER BY id');
-		$hymns->execute([$id]);
 		return [
 			'note' => $event['note'],
 			'date' => $event['timestamp'] === null ? null : substr($event['timestamp'], 0, 10),
-			'roles' => $roles->fetchAll(),
-			'hymns' => $hymns->fetchAll(),
-		];
+		] + $this->rows($id);
+	}
+
+	public function editor(int $id): ?array
+	{
+		return $this->transaction(fn() => $this->readEditor($id));
+	}
+
+	private function readEditor(int $id, bool $lock = false): ?array
+	{
+		$sql = 'SELECT id, title, `timestamp`, note, gcalid, updated FROM events WHERE id = ?';
+		$query = $this->database->prepare($sql . ($lock ? ' FOR UPDATE' : ''));
+		$query->execute([$id]);
+		$event = $query->fetch();
+		if (!$event) return null;
+
+		$event['id'] = (int) $event['id'];
+		$event['date'] = $event['timestamp'] === null ? null : substr($event['timestamp'], 0, 10);
+		$event['time'] = $event['timestamp'] === null ? null : substr($event['timestamp'], 11, 8);
+		unset($event['timestamp']);
+		$event += $this->rows($id, editor: true, lock: $lock);
+		// DATETIME has second precision. Include ordered children and hidden metadata too.
+		$event['revision'] = hash('sha256', json_encode($event, JSON_THROW_ON_ERROR));
+		return $event;
+	}
+
+	public function save(array $draft): array
+	{
+		return $this->transaction(function () use ($draft) {
+			$id = $draft['id'];
+			$books = [];
+			if ($id !== null) {
+				$current = $this->readEditor($id, lock: true);
+				if (!$current || $current['revision'] !== $draft['revision']) {
+					throw new AuthProblem(409, 'This event changed or was removed. Copy any edits you need, then reopen the event.');
+				}
+				$books = array_column($current['hymns'], 'book', 'id');
+			}
+			foreach ($draft['hymns'] as [, , $original]) {
+				if ($original !== null && !array_key_exists($original, $books)) {
+					throw new AuthProblem(422, 'A hymn row does not belong to this event.');
+				}
+			}
+
+			$updated = new DateTimeImmutable('now', new DateTimeZone(self::TIMEZONE));
+			$values = [
+				$draft['title'], $draft['date'] . ' ' . $draft['time'],
+				$draft['note'] === '' ? null : $draft['note'], $updated->format('Y-m-d H:i:s'),
+			];
+			if ($id === null) {
+				$this->database->prepare('INSERT INTO events (title, `timestamp`, note, updated) VALUES (?, ?, ?, ?)')
+					->execute($values);
+				$id = (int) $this->database->lastInsertId();
+				if ($id < 1) {
+					throw new \RuntimeException('An automatic event ID was not allocated.');
+				}
+			} else {
+				$this->database->prepare('UPDATE events SET title = ?, `timestamp` = ?, note = ?, updated = ? WHERE id = ?')
+					->execute([...$values, $id]);
+				$this->database->prepare('DELETE FROM roles WHERE eventid = ?')->execute([$id]);
+				$this->database->prepare('DELETE FROM hymns WHERE eventid = ?')->execute([$id]);
+			}
+
+			$roles = $this->database->prepare('INSERT INTO roles (eventid, id, role, person) VALUES (?, ?, ?, ?)');
+			foreach ($draft['roles'] as $index => [$role, $person]) {
+				$roles->execute([$id, $index + 1, $role, $person === '' ? null : $person]);
+			}
+			$hymns = $this->database->prepare('INSERT INTO hymns (eventid, id, hymntype, hymn, book) VALUES (?, ?, ?, ?, ?)');
+			foreach ($draft['hymns'] as $index => [$type, $title, $original]) {
+				$hymns->execute([$id, $index + 1, $type, $title === '' ? null : $title, $books[$original] ?? null]);
+			}
+			return ['id' => $id, 'date' => $draft['date']];
+		});
+	}
+
+	private function transaction(callable $work): mixed
+	{
+		$this->database->beginTransaction();
+		try {
+			$result = $work();
+			$this->database->commit();
+			return $result;
+		} catch (Throwable $error) {
+			if ($this->database->inTransaction()) {
+				$this->database->rollBack();
+			}
+			throw $error;
+		}
+	}
+
+	private function rows(int $id, bool $editor = false, bool $lock = false): array
+	{
+		$roleFields = $editor ? 'id, role, person' : 'role, person';
+		$hymnFields = $editor ? 'id, book, hymntype AS type, hymn AS title' : 'hymntype AS type, hymn AS title';
+		$suffix = $lock ? ' FOR UPDATE' : '';
+		$roles = $this->database->prepare("SELECT $roleFields FROM roles WHERE eventid = ? ORDER BY id$suffix");
+		$roles->execute([$id]);
+		$hymns = $this->database->prepare("SELECT $hymnFields FROM hymns WHERE eventid = ? ORDER BY id$suffix");
+		$hymns->execute([$id]);
+		return ['roles' => $roles->fetchAll(), 'hymns' => $hymns->fetchAll()];
 	}
 
 	private function colour(string $title, array $rules): string

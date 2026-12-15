@@ -26,13 +26,14 @@ const eventActions = document.getElementById('event-admin-actions');
 const currentUser = document.getElementById('current-user');
 const authStatus = document.getElementById('auth-status');
 const theme = new ThemeCycle(document.getElementById('cycle-theme'));
-const eventClient = new EventClient('/api/index.php?resource=events', refreshSession);
+const eventClient = new EventClient('/api/index.php?resource=events', refreshSession, client);
 const eventList = new EventList({
 	list: document.getElementById('choir-events'),
 	date: eventDate,
 	status: document.getElementById('event-status'),
 	client: eventClient,
 	waitOverlay,
+	onEdit: openEventEditor,
 });
 let options = { signUpModes: [] };
 let sessionUser;
@@ -132,26 +133,28 @@ async function loadApp() {
 	if (!openMailLink() && !session.value.user) login.open();
 }
 
-async function addEvent() {
-	if (sessionUser?.role !== 'admin' || !eventDate.reportValidity()) return;
+async function openEventEditor(id = null, signal) {
+	if (sessionUser?.role !== 'admin' || (id === null && !eventDate.reportValidity())) return;
 	const admin = sessionUser.id;
-	let books;
-	try {
-		({ books } = await waitOverlay.run(() => eventClient.catalogue()));
-	} catch (error) {
-		if (error.status === 401 || error.status === 403) {
-			if (sessionUser?.id === admin) showAuthStatus(error.message);
-			return;
-		}
-		// The draft remains usable with manual titles when the file list is unavailable.
-	}
-	if (sessionUser?.id !== admin || sessionUser.role !== 'admin') return;
-	eventEditor ??= new EventEditor(config);
-	eventEditor.open({ date: eventDate.date, books });
+	const { event, books } = await waitOverlay.run(() => eventClient.editorData(id, signal));
+	if (signal?.aborted || sessionUser?.id !== admin || sessionUser.role !== 'admin') return;
+	eventEditor ??= new EventEditor(config, {
+		save: draft => waitOverlay.run(() => eventClient.save(draft)),
+		onSaved: saved => eventList.showSaved(saved),
+	});
+	eventEditor.open({ date: eventDate.date, ...event, books });
 }
 
 loginButton.addEventListener('click', () => login.open());
-addEventButton.addEventListener('click', () => void addEvent());
+addEventButton.addEventListener('click', async () => {
+	const admin = sessionUser?.id;
+	showAuthStatus();
+	try {
+		await openEventEditor();
+	} catch (error) {
+		if (sessionUser?.id === admin) showAuthStatus(error.message);
+	}
+});
 manageButton.addEventListener('click', () => void access.open(options));
 logoutButton.addEventListener('click', async () => {
 	try {
