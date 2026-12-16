@@ -50,10 +50,10 @@ export class EventDetails {
 		const body = table.createTBody();
 		for (const { role, person } of roles) {
 			const row = body.insertRow();
-			const name = element('th', '', role || 'Role');
+			const name = element('th', '', role);
 			name.scope = 'row';
 			row.append(name);
-			row.insertCell().textContent = person || 'Unassigned';
+			row.insertCell().textContent = person ?? '';
 		}
 		const frame = element('div', 'event-table-frame');
 		frame.append(table);
@@ -72,11 +72,13 @@ export class EventDetails {
 		const body = table.createTBody();
 		for (const hymn of hymns) {
 			const row = body.insertRow();
-			const type = element('th', '', hymn.type || '—');
+			const type = element('th', '', hymn.type);
 			type.scope = 'row';
 			row.append(type);
-			const title = hymn.title || 'Untitled hymn';
 			const titleCell = row.insertCell();
+			const media = row.insertCell();
+			const title = hymn.title;
+			if (!title?.trim()) continue;
 			if (hymn.score) {
 				const score = link('', hymn.score, 'hymn-score');
 				const icon = element('i', 'bi bi-file-earmark-music');
@@ -86,7 +88,6 @@ export class EventDetails {
 			} else {
 				titleCell.append(element('span', 'text-body-secondary', title));
 			}
-			const media = row.insertCell();
 			media.append(hymn.recordings?.length ? this.#recordings(hymn.recordings) : element('span', 'text-body-secondary', '—'));
 		}
 		const frame = element('div', 'event-table-frame');

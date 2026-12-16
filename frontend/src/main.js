@@ -10,6 +10,7 @@ import { DatePicker } from './components/date-picker/DatePicker.js';
 import { EventClient } from './features/events/EventClient.js';
 import { EventList } from './features/events/EventList.js';
 import { EventEditor } from './features/events/editor/EventEditor.js';
+import { CalendarPreview } from './features/events/CalendarPreview.js';
 import './styles/auth-bar.css';
 
 const logoUrl = '/images/uc-marble-sm.png';
@@ -38,6 +39,7 @@ const eventList = new EventList({
 let options = { signUpModes: [] };
 let sessionUser;
 let eventEditor;
+let calendarPreview;
 let config = {};
 
 const login = new LoginModal({
@@ -82,7 +84,10 @@ async function applySession(state) {
 	showAuthStatus();
 	const previousUser = sessionUser;
 	sessionUser = state.user;
-	if (!isAdmin || sessionUser.id !== previousUser?.id) eventEditor?.close();
+	if (!isAdmin || sessionUser.id !== previousUser?.id) {
+		eventEditor?.close();
+		calendarPreview?.close();
+	}
 	if (!state.user) {
 		eventList.clear();
 	} else if (sessionUser.id !== previousUser?.id || sessionUser.role !== previousUser?.role) {
@@ -133,14 +138,25 @@ async function loadApp() {
 	if (!openMailLink() && !session.value.user) login.open();
 }
 
+async function showSavedEvent(saved) {
+	const admin = sessionUser?.id;
+	if (sessionUser?.role !== 'admin') return;
+	if (Object.hasOwn(saved, 'calendarPreview')) {
+		calendarPreview ??= new CalendarPreview();
+		await calendarPreview.open(saved.calendarPreview);
+	}
+	if (sessionUser?.id === admin && sessionUser.role === 'admin') await eventList.showSaved(saved);
+}
+
 async function openEventEditor(id = null, signal) {
 	if (sessionUser?.role !== 'admin' || (id === null && !eventDate.reportValidity())) return;
 	const admin = sessionUser.id;
 	const { event, books } = await waitOverlay.run(() => eventClient.editorData(id, signal));
 	if (signal?.aborted || sessionUser?.id !== admin || sessionUser.role !== 'admin') return;
 	eventEditor ??= new EventEditor(config, {
+		calendarLink: (id, signal) => eventClient.calendarLink(id, signal),
 		save: draft => waitOverlay.run(() => eventClient.save(draft)),
-		onSaved: saved => eventList.showSaved(saved),
+		onSaved: showSavedEvent,
 	});
 	eventEditor.open({ date: eventDate.date, ...event, books });
 }

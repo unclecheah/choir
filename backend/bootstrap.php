@@ -8,6 +8,13 @@ if (($_GET['resource'] ?? '') === 'events') {
 	require __DIR__ . '/src/Auth/autoload.php';
 	require __DIR__ . '/src/Events/EventStore.php';
 	require __DIR__ . '/src/Events/EventInput.php';
+	require __DIR__ . '/src/Calendar/CalendarEvent.php';
+	require __DIR__ . '/src/Calendar/GoogleHttp.php';
+	require __DIR__ . '/src/Calendar/GoogleServiceAccount.php';
+	require __DIR__ . '/src/Calendar/GoogleCalendarClient.php';
+	require __DIR__ . '/src/Calendar/MissingCalendarEvent.php';
+	require __DIR__ . '/src/Calendar/CalendarTarget.php';
+	require __DIR__ . '/src/Calendar/CalendarSync.php';
 	require __DIR__ . '/src/Events/EventMedia.php';
 	require __DIR__ . '/src/Events/EventController.php';
 	(new Choir\Events\EventController($webRoot, __DIR__ . '/config'))->handle();

@@ -82,8 +82,45 @@ final class EventStore
 		unset($event['timestamp']);
 		$event += $this->rows($id, editor: true, lock: $lock);
 		// DATETIME has second precision. Include ordered children and hidden metadata too.
-		$event['revision'] = hash('sha256', json_encode($event, JSON_THROW_ON_ERROR));
+		$content = $event;
+		unset($content['gcalid']);
+		$event['revision'] = hash('sha256', json_encode($content, JSON_THROW_ON_ERROR));
 		return $event;
+	}
+
+	public function checkCalendarMapping(int $id, string $storedId): void
+	{
+		// Legacy entries have no ownership marker. Never update a shared mapping.
+		$query = $this->database->prepare('SELECT 1 FROM events WHERE BINARY gcalid = ? AND id <> ? LIMIT 1');
+		$query->execute([$storedId, $id]);
+		if ($query->fetchColumn()) throw new \RuntimeException('Duplicate calendar mapping.');
+	}
+
+	public function syncCalendar(int $id, callable $sync): void
+	{
+		// Serialize remote writes per event. Never hold a database transaction across HTTPS.
+		$lock = 'choir-calendar-' . $id;
+		$query = $this->database->prepare('SELECT GET_LOCK(?, 5)');
+		$query->execute([$lock]);
+		if ((int) $query->fetchColumn() !== 1) {
+			throw new \RuntimeException('Calendar sync is busy.');
+		}
+		try {
+			// A second administrator may have saved a newer version while we waited.
+			$current = $this->editor($id);
+			if (!$current) throw new \RuntimeException('Event no longer exists.');
+			if ($current['gcalid']) $this->checkCalendarMapping($id, $current['gcalid']);
+			$calendarId = $sync($current);
+			if ($calendarId !== $current['gcalid']) {
+				$update = $this->database->prepare(
+					'UPDATE events SET gcalid = ? WHERE id = ? AND BINARY gcalid <=> ?'
+				);
+				$update->execute([$calendarId, $id, $current['gcalid']]);
+				if ($update->rowCount() !== 1) throw new \RuntimeException('Calendar mapping changed.');
+			}
+		} finally {
+			$this->database->prepare('SELECT RELEASE_LOCK(?)')->execute([$lock]);
+		}
 	}
 
 	public function save(array $draft): array

@@ -5,7 +5,7 @@ import { events } from '../../../../../public_html/config.example.json';
 import { EventRows } from './EventRows.js';
 import { EventSuggestions } from './EventSuggestions.js';
 import { EventDraft } from './EventDraft.js';
-import { DiscardDialog } from './DiscardDialog.js';
+import { EventConfirmation } from '../EventConfirmation.js';
 import './event-editor.css';
 
 export class EventEditor {
@@ -20,9 +20,19 @@ export class EventEditor {
 	#save;
 	#onSaved;
 	#submit;
-	#discard = new DiscardDialog(() => this.close());
+	#calendarLink;
+	#linkRequest;
+	#discard = new EventConfirmation({
+		id: 'discard',
+		title: 'Discard changes?',
+		description: 'You’ll lose the changes you made to this event.',
+		cancel: 'Keep editing',
+		confirm: 'Discard changes',
+		onConfirm: () => this.close(),
+	});
 
-	constructor(config, { save, onSaved }) {
+	constructor(config, { save, onSaved, calendarLink }) {
+		this.#calendarLink = calendarLink;
 		this.#save = save;
 		this.#onSaved = onSaved;
 		const defaultTime = validTime(config.events?.defaultTime) ? config.events.defaultTime : events.defaultTime;
@@ -54,6 +64,9 @@ export class EventEditor {
 							<div class="event-field event-editor__wide" data-calendar-id hidden>
 								<input id="editor-calendar" name="gcalid" readonly>
 								<label for="editor-calendar"><i class="bi bi-lock" aria-hidden="true"></i>Google Calendar ID</label>
+								<a hidden target="_blank" rel="noopener noreferrer" aria-label="Open in Google Calendar (new tab)" title="Open in Google Calendar">
+									<i class="bi bi-box-arrow-up-right" aria-hidden="true"></i>
+								</a>
 							</div>
 						</div>
 					</section>
@@ -101,6 +114,7 @@ export class EventEditor {
 		this.#form.querySelector('[data-event-id]').textContent = editing ? `#${id}` : '';
 		this.#submit.textContent = editing ? 'Save Changes' : 'Add Event';
 		this.#form.querySelector('[data-calendar-id]').hidden = !gcalid;
+		if (editing && gcalid) void this.#loadLink(id, gcalid);
 
 		const fields = this.#form.elements;
 		fields.title.value = title ?? '';
@@ -116,6 +130,20 @@ export class EventEditor {
 		this.#form.querySelector('.event-editor__body').scrollTop = 0;
 		this.#draft.begin(id, revision);
 		this.#fade.open();
+	}
+
+	async #loadLink(id, gcalid) {
+		const link = this.#form.querySelector('[data-calendar-id] a');
+		this.#linkRequest = new AbortController();
+		const { signal } = this.#linkRequest;
+		try {
+			const result = await this.#calendarLink(id, signal);
+			if (signal.aborted || result.gcalid !== gcalid || !result.link) return;
+			link.href = result.link;
+			link.hidden = false;
+		} catch {
+			// The ID and editor remain usable if Google cannot provide a link.
+		}
 	}
 
 	async #saveDraft() {
@@ -143,6 +171,10 @@ export class EventEditor {
 
 	// Also used when the admin session ends. Never leave a draft visible then.
 	async close() {
+		this.#linkRequest?.abort();
+		const link = this.#form.querySelector('[data-calendar-id] a');
+		link.hidden = true;
+		link.removeAttribute('href');
 		await this.#discard.close();
 		await this.#start.close();
 		return this.#fade.close();

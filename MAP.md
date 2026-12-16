@@ -12,7 +12,8 @@
 | `frontend/src/components/searchable-input/` | `SuggestionList` shares one listbox across the editor's free-text comboboxes and handles filtering, positioning and selection. |
 | `frontend/src/features/events/editor/` | Shared admin Add/Edit Event dialog, editable role and hymn rows, validation and saving. |
 | `frontend/src/features/events/editor/EventDraft.js` | Checks the form, shows field errors and compares current values and row order with the opening draft. |
-| `frontend/src/features/events/editor/DiscardDialog.js` | Themed confirmation for closing a changed event. Keep editing is the default. |
+| `frontend/src/features/events/EventConfirmation.js` | Shared themed confirmation for discarding edits or recreating a Calendar entry. Focus starts on the safe option. |
+| `frontend/src/features/events/CalendarWarning.js` | Temporary admin warning above Notes, manual retry and confirmation for missing entries. |
 | `frontend/src/styles/` | Choir styles shared across features. |
 | `frontend/src/styles/themes.css` | Applies the current palette to Bootstrap, page controls, and account dialogs. The event styles use the same colours. |
 | `public_html/api/index.php` | Public PHP entry point. Loads the backend bootstrap from the filesystem. |
@@ -23,8 +24,17 @@
 | `backend/bootstrap.php` | Private PHP entry point. Routes background, authentication, and event requests. |
 | `backend/src/` | PHP classes grouped by feature. `Auth/` handles authentication, `Events/` reads and saves events and resolves media, and `Media/BackgroundImages.php` lists viewport images. |
 | `backend/src/Events/EventInput.php` | Validates the admin save payload and filters empty pairs. |
+| `backend/src/Calendar/CalendarEvent.php` | Converts the validated event draft into a Calendar summary, start, end and description. |
+| `backend/src/Calendar/GoogleServiceAccount.php` | Signs a short-lived OAuth assertion for read-only checks and links or event sync. |
+| `backend/src/Calendar/GoogleHttp.php` | Handles verified HTTPS requests to Google's token and Calendar endpoints with timeouts and sanitised errors. |
+| `backend/src/Calendar/CalendarTarget.php` | Selects the configured calendar, recognises legacy IDs and generates separate test and live IDs. |
+| `backend/src/Calendar/GoogleCalendarClient.php` | Checks calendar metadata, looks up linked entries and creates or conditionally updates events. |
+| `backend/src/Calendar/CalendarSync.php` | Coordinates save, retry, confirmed recreation and read-only link lookup in test and live modes. |
+| `backend/src/Calendar/MissingCalendarEvent.php` | Signals a missing linked event after verifying the selected calendar and access. |
+| `backend/bin/calendar.php` | CLI-only Google Calendar connection check, independent of the event editor. |
+| `frontend/src/features/events/CalendarPreview.js` | Shows the saved entry in a themed, admin-only preview dialog. |
 | `backend/src/Events/EventStore.php` | Reads event lists, details and revisions and saves the event and its ordered rows in one transaction. |
-| `backend/config/local.example.php` | Sample private MySQL, session cookie, and mail settings. |
+| `backend/config/local.example.php` | Sample private MySQL, session cookie, mail and Calendar settings. |
 | `backend/database/migrations/auth.sql` | MySQL schema for authentication. Existing event, role, and hymn schema references are in the sibling `choir design` folder. |
 | `backend/bin/auth.php` | CLI commands to migrate the authentication schema, create active admin or member accounts, and prune expired authentication records. |
 | `backend/bin/events.php` | CLI commands to check the legacy event tables and prepare the database for event saves. |
@@ -178,6 +188,8 @@ Admins can open **Add Event** next to the date picker or **Edit** at the bottom 
 | `GET /api/index.php?resource=events&action=editor&id=123` | Admins only. `EventStore::editor()` reads the event ID, title, Singapore date and time, note, Calendar ID, last modification time and ordered rows in one transaction. Includes child IDs and legacy hymn book values. |
 | `GET /api/index.php?resource=events&action=catalogue` | Admins only. `EventMedia::scoreCatalogue()` returns PDF filename stems in `books.Hymns` and `books.Psalms`, retaining catalogue tags. |
 | `POST /api/index.php?resource=events&action=save` | Admins only. Requires a JSON body and the session's `X-CSRF-Token`. Returns the saved event ID and Singapore date. |
+| `POST /api/index.php?resource=events&action=calendar-sync&id=123` | Admins only, test or live mode, requires `X-CSRF-Token`. Send `{}` to retry or `{"recreate":"<previous Google ID>"}` after confirmation. Returns `calendarWarning` as an object or null. |
+| `GET /api/index.php?resource=events&action=calendar-link&id=123` | Admins only. Returns Google's verified event link and matching ID when available in test or live mode, otherwise a null link. |
 
 All routes require an active session and use the existing MySQL connection settings. The legacy `events.timestamp` column is a Singapore-local `DATETIME`.
 
@@ -249,15 +261,100 @@ The editor requests a fresh catalogue under the wait overlay for both Add and Ed
 
 The 360–800px panel uses the current theme and shared dialog fade. Its body scrolls between the header and footer. Outside clicks are ignored.
 
-**Check** validates the draft locally, shows inline errors and focuses the first invalid field. The footer reports how many fields need attention. Title and a valid Singapore date and time are required. Past dates and duplicate entries are allowed. Person requires Role and a hymn title requires Hymn type. A role without a person or a hymn type without a title is a valid placeholder. Free-text titles need no matching PDF. Text lengths follow the legacy column limits.
+**Check** validates the draft locally, shows inline errors and focuses the first invalid field. The footer reports how many fields need attention. Title and a valid Singapore date and time are required. Past dates and duplicate entries are allowed. Person requires Role and a hymn title requires Hymn type. The website and Calendar keep the role or hymn type visible and leave missing names and titles blank. The website also leaves the media cell blank for an unassigned hymn. Free-text titles need no matching PDF. Text lengths follow the legacy column limits.
 
 **Cancel** or Escape compares the current fields and ordered rows with their opening values. Completely blank pairs are ignored. An unchanged or restored draft closes immediately. Otherwise **Keep editing** (also Escape in the confirmation) preserves the draft and **Discard changes** closes it. Escape dismisses an open suggestion list or calendar first. Closing returns focus to the opener without refreshing the date filter or accordion. A change of admin account or loss of admin access dismisses the editor and clears its draft.
 
-**Add Event** and **Save Changes** run the same checks and submit once under the wait overlay. The server validates the draft again, skips blank pairs and requires a type even for legacy hymn titles. An add sends a null ID. An edit sends the existing ID and the revision from the editor read. The revision covers all event fields and ordered child rows, including book values. A locked reread detects conflicts even within one second. A conflict returns HTTP 409 and leaves the draft open for copying before reopening the latest event.
+**Add Event** and **Save Changes** run the same checks and submit once under the wait overlay. The server validates the draft again, skips blank pairs and requires a type even for legacy hymn titles. An add sends a null ID. An edit sends the existing ID and the revision from the editor read. The revision covers event content, modification time and ordered child rows, including book values. It excludes the read-only Calendar ID. A locked reread detects conflicts even within one second. A conflict returns HTTP 409 and leaves the draft open for copying before reopening the latest event.
 
 The transaction inserts an event or updates its existing ID in place, sets `updated` in Singapore time and writes both child lists from position 1. Existing Calendar IDs stay untouched. The server looks up each retained hymn's book by its original position in this event. New hymns have a null book. Failed writes roll back. The client never automatically repeats a POST. After success the header switches to the saved date and the accordion opens the saved ID. An optional `id` on the list request reserves the last slot if needed to include the saved event on that date.
 
-Calendar sync, event deletion and score generation remain separate work.
+### Google Calendar preview (Stage 8A)
+
+The private `calendar` section in `backend/config/local.php` controls the next save without a frontend rebuild. See `backend/config/local.example.php`. The website stores the event in MySQL in every mode.
+
+| `calendar.mode` | Behaviour |
+| --- | --- |
+| `preview` | After a successful admin save, PHP adds `event.calendarPreview` to the response. The dialog opens after the editor closes. Press **Done** or Escape to continue to the saved date and expanded event. |
+| `off` | Go directly to the saved event. This is also the fallback for missing or unrecognised settings. |
+| `test` | Sync the saved event to the separate test calendar. See Stage 8C below. |
+| `live` | Sync the saved event to Christus Dominus using production mappings. See Stage 8E before enabling. |
+
+Set `duration_minutes` to a positive integer, default 60. The start uses the site's Singapore clock including seconds. The preview uses the configured `timezone`, default `Asia/Singapore`, even when the administrator's device is in another zone. It shows the end date when the event crosses midnight.
+
+The preview uses the same validated rows as the save. It includes nonempty Notes, Roles and Hymns in order. Each role has its own line. Consecutive hymns of the same type share a heading. Unassigned roles and hymn types with no title keep their bracketed labels. All field values display as plain text. If the preview cannot be generated, the response includes a null preview and the dialog explains that the event was saved.
+
+Only `test` and `live` contact Google during saves. The CLI checks below can run independently of the selected mode.
+
+### Google Calendar connection check (Stage 8B)
+
+Use PHP CLI with cURL, OpenSSL and a trusted CA bundle. In the private `backend/config/local.php`, set `calendar.calendar_id` to the shared calendar's ID and `calendar.credentials_file` to the local path of its service-account JSON key. Keep the key outside the public directory and Git. The default path `backend/config/choir-gcal-write.json` is ignored. The development configuration references the existing key in the sibling design folder. Use a private host path when deploying.
+
+Run this command from the project root even when the site is in preview mode.
+
+```powershell
+php backend/bin/calendar.php check
+php backend/bin/calendar.php check-test
+```
+
+The command requests a token scoped to `calendar.events.readonly`. It uses [Events.list](https://developers.google.com/workspace/calendar/api/v3/reference/events/list) with `fields=summary,timeZone,accessRole` to request only calendar metadata. The token stays in memory for this check. The command does not connect to MySQL, list individual entries, change sharing or write events. There is no web route for this command.
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | Google returned the calendar metadata and a sharing role of `writer` or `owner`. An actual write still requires separate verification. |
+| `1` | Configuration, connection, authentication or API failure. Check the reported issue, including the calendar ID and sharing for a 404. |
+| `2` | Google returned metadata with a role that does not permit editing. |
+
+The `check` command targets `calendar_id` (Christus Dominus). The `check-test` command targets `test_calendar_id` (Christus Dominus – Test). Both reject an unexpected name. Check the time zone and role before enabling saves.
+
+### Test Calendar integration (Stage 8C)
+
+Keep `calendar_id` set to the original calendar. Set `test_calendar_id` in private PHP configuration to the ID of the separate **Christus Dominus – Test** calendar. Share only the new calendar with the service account using **Make changes to events**. Verify `check-test` reports the test name, Asia/Singapore and a writer or owner role.
+
+Use a dedicated local test database with its own `events.gcalid` values. Back up the original mappings before clearing copied production IDs. The local Stage 8C backup contains SQL updates keyed by event ID. To restore those mappings, disable test sync first, verify the target and review the backup against current local IDs. Never copy test IDs to production.
+
+Set `calendar.mode` to `test` only in the local test installation. After each successful save, PHP obtains a per-event database advisory lock and rereads the latest saved event. No database transaction stays open during Google requests. The client rejects the production ID, a different calendar name, insufficient permissions and mappings from another calendar. There is no bulk import.
+
+New test IDs combine a 20-character prefix derived from the test calendar ID with the 10-digit zero-padded event ID. Inserts carry the local ID as a private extended property. If Google reports an existing ID, the client verifies ownership before applying the latest edits. A conditional PATCH sets only the summary, start, end and description. The site records a confirmed ID without changing `updated` or invalidating an editor revision. A failed sync leaves the local save intact and shows a temporary admin warning above the event details. Saving again retries the sync.
+
+### Calendar recovery and editor link (Stage 8D)
+
+If sync fails after a successful save, the expanded card shows an admin warning above Notes. **Retry Calendar Sync** rereads the latest saved details under the same per-event lock. It never resubmits the editor draft. A successful retry removes the warning silently. The next save also attempts sync. Changing dates, signing out or reloading clears the temporary warning. There is no failure table, scheduled retry or automatic replay of a POST.
+
+After verifying the selected calendar name and write access, a cancelled event or an event lookup returning 404 or 410 enables **Recreate Entry**. Calendar access errors, network failures and ownership mismatches allow retry only. Confirmation checks the previous mapping and looks up the entry again. A restored entry is updated in place. A missing entry gets a replacement ID made of `r` (test) or `s` (live), 13 characters of the calendar hash, a six-digit replacement number and the ten-digit local event ID. This fits `CHAR(30)` and gives the same replacement ID on a repeated attempt after a lost response. The database replaces the previous ID only after Google confirms the new entry and only if the mapping still matches.
+
+**Edit Event** shows the read-only ID immediately. A separate read-only request checks ownership and retrieves Google's `htmlLink`. The external-link icon appears beside the matching ID and opens the event in a new tab. Editing remains available when Google is unreachable.
+
+### Production Calendar sync (Stage 8E)
+
+**Keep the local test installation in `test` mode.** Its copied production mappings were cleared for testing. Switching this database to `live` could create duplicate entries. On the shared host keep the production database and its original `events.gcalid` values. No Calendar schema change or bulk sync is required.
+
+Live mode treats a unique existing Google-issued ID as the link to the legacy entry. The server fetches that exact ID from **Christus Dominus** and checks the response ID and ETag. Older entries may lack the private `choirEventId` marker. A conflicting marker, duplicate local mapping or generated ID from another calendar or event blocks the update. PATCH sends only the title, start, end and description. Guests, colour, location and other Google fields are left intact.
+
+An empty mapping creates an entry on the next save, even for a past event. New live IDs use `p`, 19 characters of a calendar-specific hash and the ten-digit local event ID. New entries and replacements carry the private marker. A conflicting insert is recoverable only when the existing entry has the expected ID and matching marker. A missing legacy entry follows the Stage 8D confirmation flow.
+
+#### Rollout on the shared host
+
+1. Back up the production database and private configuration. Set the host's `calendar.mode` to `off` or `preview` before deploying. **Earlier versions treated `live` as disabled.** Keep the host's own credentials, production database settings and `calendar_id`. The host can leave `test_calendar_id` blank. If supplied, it must differ from `calendar_id`.
+2. Review the production mappings with these read-only queries. Resolve duplicates and test IDs. Check blank mappings against Google before saving those events to avoid creating a second copy.
+
+```sql
+SELECT DATABASE() AS target_database;
+SELECT GROUP_CONCAT(id ORDER BY id) AS event_ids, COUNT(*) AS mapping_count
+FROM events
+WHERE gcalid IS NOT NULL AND gcalid <> ''
+GROUP BY BINARY gcalid HAVING COUNT(*) > 1;
+SELECT id, title, `timestamp` FROM events
+WHERE gcalid IS NULL OR gcalid = '' ORDER BY `timestamp` DESC;
+SELECT id, title FROM events
+WHERE gcalid REGEXP '^([0-9a-f]{20}|r[0-9a-f]{13}[0-9]{6})[0-9]{10}$';
+```
+
+3. From the private backend directory run `php bin/calendar.php check`. Verify **Christus Dominus**, **Asia/Singapore** and **writer** or **owner**. This check only reads metadata.
+4. When ready, set `'mode' => 'live'` in the host's private `config/local.php`. Open a known mapped event in Edit and follow its Google link. On the first intended save, verify that the original entry changed in place and the ID stayed the same. For the first new event, verify one entry and a saved ID.
+5. To stop sync, set the host's mode to `off`. This preserves database saves and existing mappings. It does not undo earlier Google updates. Review affected events individually before retrying. Changing modes never triggers a backfill.
+
+Event deletion and score generation remain separate work.
 
 ### Runtime configuration
 

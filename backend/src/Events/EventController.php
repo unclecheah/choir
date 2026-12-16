@@ -9,6 +9,8 @@ use Choir\Auth\AuthProblem;
 use Choir\Auth\AuthService;
 use Choir\Auth\AuthSession;
 use Choir\Auth\AuthStore;
+use Choir\Calendar\CalendarEvent;
+use Choir\Calendar\CalendarSync;
 use DateTimeImmutable;
 use DateTimeZone;
 use Throwable;
@@ -25,7 +27,7 @@ final class EventController
 		header('Cache-Control: no-store');
 		try {
 			$action = $_GET['action'] ?? 'list';
-			$method = $action === 'save' ? 'POST' : 'GET';
+			$method = in_array($action, ['save', 'calendar-sync'], true) ? 'POST' : 'GET';
 			if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== $method) {
 				header('Allow: ' . $method);
 				throw new AuthProblem(405, 'Method not allowed.');
@@ -42,15 +44,17 @@ final class EventController
 			if (!$user) {
 				throw new AuthProblem(401, 'Sign in to view choir events.');
 			}
-			if (in_array($action, ['editor', 'catalogue', 'save'], true) && $user['role'] !== 'admin') {
+			if (in_array($action, ['editor', 'catalogue', 'save', 'calendar-sync', 'calendar-link'], true) && $user['role'] !== 'admin') {
 				throw new AuthProblem(403, 'Administrator access is required.');
 			}
-			$input = $action === 'save' ? $session->postInput(262144) : [];
+			$input = $method === 'POST' ? $session->postInput($action === 'save' ? 262144 : 1024) : [];
 			session_write_close();
 
 			$defaults = $this->readConfig($this->webRoot . '/config.example.json');
 			$config = $this->readConfig($this->webRoot . '/config.json') + $defaults;
 			$events = new EventStore($database);
+			$calendar = $private['calendar'] ?? [];
+			$sync = new CalendarSync($events, $calendar);
 			$colours = is_array($config['litClr'] ?? null) ? $config['litClr'] : ($defaults['litClr'] ?? []);
 			$limit = $config['maxEvents'] ?? 10;
 			if (!is_int($limit) || $limit < 1) {
@@ -58,7 +62,9 @@ final class EventController
 			}
 			$result = match ($action) {
 				'list' => ['events' => $events->upcoming($this->selectedDate(), $colours, $limit, isset($_GET['id']) ? $this->eventId() : null)],
-				'save' => ['event' => $events->save(EventInput::validate($input))],
+				'save' => ['event' => $this->save($events, $input, $calendar, $sync)],
+				'calendar-sync' => $sync->retry($this->eventId(), $input),
+				'calendar-link' => $sync->link($this->eventId()),
 				'detail' => ['event' => $this->eventDetail($events, $config)],
 				'editor' => ['event' => $events->editor($this->eventId()) ?? throw new AuthProblem(404, 'This event is no longer available.')],
 				'catalogue' => ['books' => (new EventMedia($this->webRoot, $config))->scoreCatalogue()],
@@ -74,6 +80,25 @@ final class EventController
 			http_response_code(503);
 			echo '{"error":"Choir events are temporarily unavailable."}';
 		}
+	}
+
+	private function save(EventStore $events, array $input, array $calendar, CalendarSync $sync): array
+	{
+		$draft = EventInput::validate($input);
+		$saved = $events->save($draft);
+		$mode = $calendar['mode'] ?? 'off';
+		if ($mode === 'preview') {
+			// The database has committed. A preview problem must never prompt a second save.
+			try {
+				$saved['calendarPreview'] = CalendarEvent::fromDraft($draft, $calendar);
+			} catch (Throwable $error) {
+				error_log('Choir calendar preview: ' . get_class($error));
+				$saved['calendarPreview'] = null;
+			}
+		} elseif ($sync->enabled()) {
+			$saved['calendarWarning'] = $sync->sync($saved['id']);
+		}
+		return $saved;
 	}
 
 	private function selectedDate(): string

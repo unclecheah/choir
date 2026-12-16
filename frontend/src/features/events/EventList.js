@@ -1,5 +1,6 @@
 import Collapse from 'bootstrap/js/dist/collapse.js';
 import { EventDetails } from './EventDetails.js';
+import { CalendarWarning } from './CalendarWarning.js';
 import { singaporeToday } from '../../components/date-picker/date.js';
 import './event-list.css';
 
@@ -18,6 +19,7 @@ export class EventList {
 	#onEdit;
 	#requests;
 	#savedId = null;
+	#calendarWarning;
 
 	constructor({ list, date, status, client, waitOverlay, onEdit }) {
 		this.#list = list;
@@ -25,6 +27,10 @@ export class EventList {
 		this.#status = status;
 		this.#client = client;
 		this.#wait = waitOverlay;
+		this.#calendarWarning = new CalendarWarning(recreate => {
+			const { signal } = this.#requests;
+			return this.#wait.run(() => this.#client.syncCalendar(this.#savedId, signal, recreate));
+		});
 		this.#onEdit = onEdit;
 		date.input.addEventListener('change', () => this.#load());
 		status.querySelector('button').addEventListener('click', () => this.#load(this.#savedId));
@@ -36,13 +42,14 @@ export class EventList {
 		return this.#load();
 	}
 
-	showSaved({ date, id }) {
+	showSaved({ date, id, calendarWarning = null }) {
 		this.#date.setValue(date);
-		return this.#load(id);
+		return this.#load(id, calendarWarning);
 	}
 
-	clear() {
+	clear(keepWarning = false) {
 		this.#requests?.abort();
+		if (!keepWarning) this.#calendarWarning.close();
 		for (const panel of this.#list.querySelectorAll('.accordion-collapse')) {
 			for (const player of panel.querySelectorAll('audio')) player.pause();
 			const collapse = Collapse.getInstance(panel);
@@ -63,10 +70,11 @@ export class EventList {
 		this.#status.hidden = !message;
 	}
 
-	async #load(savedId = null) {
+	async #load(savedId = null, warning) {
 		const from = this.#date.date;
 		if (!from) return;
-		this.clear();
+		this.clear(savedId !== null && savedId === this.#savedId && warning === undefined);
+		if (warning !== undefined) this.#calendarWarning.show(warning);
 		this.#savedId = savedId;
 		this.#requests = new AbortController();
 		const { signal } = this.#requests;
@@ -156,6 +164,7 @@ export class EventList {
 				if (signal.aborted) return;
 				for (const player of body.querySelectorAll('audio')) player.pause();
 				body.replaceChildren(this.#details.render(event));
+				if (this.#adminActions && id === this.#savedId) this.#calendarWarning.attach(body);
 				if (this.#adminActions) body.append(this.#actions(id, signal));
 				open?.();
 			});

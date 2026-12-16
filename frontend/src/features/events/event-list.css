@@ -50,6 +50,11 @@
 .choir-event__body { padding: var(--event-content-inset); border-top: 1px solid var(--bs-border-color); }
 .choir-event__body > * + * { margin-top: 16px; }
 
+.calendar-warning:not([hidden]) { display: flex; flex-wrap: wrap; gap: 8px; }
+.calendar-warning p { flex-basis: 100%; margin: 0 0 4px; }
+.calendar-warning .event-action { color: inherit; border-color: currentColor; }
+.calendar-warning .event-action:enabled:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
+
 .event-actions {
 	display: flex;
 	flex-wrap: wrap;

@@ -1,0 +1,45 @@
+.calendar-preview {
+	width: min(540px, calc(100% - 24px));
+	max-width: none;
+	max-height: calc(100dvh - 24px);
+	padding: 0;
+	border: 1px solid var(--choir-control);
+	border-radius: 15px;
+	background: var(--choir-base);
+	color: var(--choir-ink);
+	box-shadow: 0 16px 40px rgb(2 8 18 / 34%);
+}
+
+.calendar-preview[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.calendar-preview::backdrop { background: rgb(4 7 13 / 52%); backdrop-filter: blur(3px); }
+
+.calendar-preview header, .calendar-preview footer {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 14px 18px;
+}
+
+.calendar-preview header { background: var(--choir-top); color: var(--choir-heading); }
+.calendar-preview h2 { margin: 0; font-size: 1.0625rem; font-weight: 650; }
+.calendar-preview__body { padding: 18px; overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere; }
+.calendar-preview__body:focus-visible { outline: 2px solid var(--choir-link); outline-offset: -2px; }
+.calendar-preview h3 { font-size: 1.25rem; margin: 0 0 6px; }
+.calendar-preview p { margin: 0; font-size: .875rem; }
+.calendar-preview__time, .calendar-preview footer { color: var(--choir-quiet); }
+.calendar-preview .calendar-preview__description {
+	margin-top: 18px;
+	padding: 14px;
+	border-radius: 8px;
+	background: var(--choir-row);
+	white-space: pre-wrap;
+}
+
+.calendar-preview footer { justify-content: space-between; border-top: 1px solid var(--choir-rule); }
+.calendar-preview button {
+	min-height: 44px;
+	min-width: 80px;
+	background: var(--choir-link);
+	color: var(--choir-base);
+	font-weight: 600;
+}
