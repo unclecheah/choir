@@ -21,6 +21,24 @@ export class EventClient {
 		return event;
 	}
 
+	async delete({ id, revision, gcalid }, signal) {
+		try {
+			const result = await this.#request({ action: 'delete', id }, signal, { revision, gcalid });
+			if (result?.deletedId === id) return;
+		} catch (error) {
+			if (signal?.aborted || (error.status >= 400 && error.status < 500)) throw error;
+		}
+
+		// The server may have committed before the reply was lost. Only repeat the read.
+		try {
+			await this.snapshot(id, signal);
+		} catch (error) {
+			if (error.status === 404 && error.missingId === id) return;
+			throw new Error('Could not confirm deletion. Refresh the list before trying again.');
+		}
+		throw new Error('The event is still on the site. Refresh the list and review it before deleting again.');
+	}
+
 	detail(id, signal) {
 		return this.#request({ action: 'detail', id }, signal);
 	}
@@ -37,14 +55,16 @@ export class EventClient {
 		return result.calendarWarning;
 	}
 
-	async editorData(id, signal) {
-		let event = null;
-		if (id !== null) {
-			({ event } = await this.#request({ action: 'editor', id }, signal));
-			if (event?.id !== id || !event.revision || !Array.isArray(event.roles) || !Array.isArray(event.hymns)) {
-				throw new Error('Could not load this event for editing.');
-			}
+	async snapshot(id, signal) {
+		const { event } = await this.#request({ action: 'editor', id }, signal);
+		if (event?.id !== id || !event.revision || !Array.isArray(event.roles) || !Array.isArray(event.hymns)) {
+			throw new Error('Could not load the latest event details.');
 		}
+		return event;
+	}
+
+	async editorData(id, signal) {
+		const event = id === null ? null : await this.snapshot(id, signal);
 
 		try {
 			const { books } = await this.#request({ action: 'catalogue' }, signal);
@@ -70,15 +90,23 @@ export class EventClient {
 		let data;
 		try {
 			response = await fetch(url, options);
-			if ((response.status === 401 || (draft && response.status === 403)) && !signal?.aborted) {
+			const checkAccess = response.status === 403 && (draft || parameters.action === 'editor');
+			if ((response.status === 401 || checkAccess) && !signal?.aborted) {
 				const restored = await this.#refreshSession();
 				if (restored && !draft) response = await fetch(url, options);
+				if (restored && parameters.action === 'delete') {
+					throw new Error('Your session was refreshed. Review the event again before deleting.');
+				}
 				if (restored && draft) throw new Error(syncing
 					? 'Your session was refreshed. Please retry calendar sync.'
 					: 'Your session was refreshed. Please save again.');
 			}
 			data = await response.json();
 		} catch (error) {
+			if (parameters.action === 'delete') {
+				if ([401, 403].includes(response?.status)) error.status = response.status;
+				throw error;
+			}
 			if (draft && [401, 403].includes(response?.status)) throw error;
 			if (syncing) throw new Error('Could not confirm the calendar update. Please retry.');
 			if (draft) throw new Error('Could not confirm the save. Check the event list before trying again.');
@@ -87,6 +115,7 @@ export class EventClient {
 		if (!response.ok) {
 			const error = new Error(data?.error ?? 'Could not load choir events.');
 			error.status = response.status;
+			error.missingId = data?.missingId;
 			throw error;
 		}
 		return data;

@@ -42,6 +42,18 @@ final class GoogleHttp
 		]);
 	}
 
+	public static function deleteEvent(string $path, string $token, string $etag): void
+	{
+		// Require one quoted version. A wildcard would bypass the change check.
+		if (!preg_match('/^"[\x21\x23-\x7E]+"$/D', $etag)) {
+			throw new RuntimeException('Invalid Calendar event version.');
+		}
+		self::request(self::CALENDARS . $path . '?sendUpdates=none', [
+			CURLOPT_CUSTOMREQUEST => 'DELETE',
+			CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $token, 'If-Match: ' . $etag],
+		]);
+	}
+
 	private static function request(string $url, array $options): array
 	{
 		$curl = curl_init($url);
@@ -68,6 +80,10 @@ final class GoogleHttp
 
 		// Never include a URL, OAuth assertion, access token or raw response in errors.
 		$status = curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
+		if (($options[CURLOPT_CUSTOMREQUEST] ?? null) === 'DELETE' && $status >= 200 && $status < 300) {
+			if (in_array($status, [200, 204], true) && $response === '') return [];
+			throw new RuntimeException('Google did not confirm event removal.');
+		}
 		$data = json_decode($response, true);
 		if (!in_array($status, [200, 201], true)) {
 			$hint = match ($status) {

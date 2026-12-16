@@ -16,12 +16,13 @@ export class EventList {
 	#wait;
 	#details = new EventDetails();
 	#adminActions;
-	#onEdit;
+	#actionsByName;
 	#requests;
 	#savedId = null;
+	#deletion = null;
 	#calendarWarning;
 
-	constructor({ list, date, status, client, waitOverlay, onEdit }) {
+	constructor({ list, date, status, client, waitOverlay, onEdit, onDelete }) {
 		this.#list = list;
 		this.#date = date;
 		this.#status = status;
@@ -31,9 +32,9 @@ export class EventList {
 			const { signal } = this.#requests;
 			return this.#wait.run(() => this.#client.syncCalendar(this.#savedId, signal, recreate));
 		});
-		this.#onEdit = onEdit;
+		this.#actionsByName = { edit: onEdit, delete: onDelete };
 		date.input.addEventListener('change', () => this.#load());
-		status.querySelector('button').addEventListener('click', () => this.#load(this.#savedId));
+		status.querySelector('button').addEventListener('click', () => this.#load(this.#savedId, undefined, this.#deletion));
 	}
 
 	start(adminActions = null) {
@@ -47,8 +48,21 @@ export class EventList {
 		return this.#load(id, calendarWarning);
 	}
 
+	afterDeletion({ id, date, time }, confirmed) {
+		return this.#load(null, null, { id, start: `${date}T${time}`, confirmed });
+	}
+
+	#neighbour(events, { id, start }) {
+		// Match the server's Singapore wall time and ID ordering, including simultaneous events.
+		return events.find(event => event.id === id) ?? events.find(event => {
+			const local = event.startsAt.slice(0, 19);
+			return local > start || (local === start && event.id > id);
+		}) ?? events.at(-1);
+	}
+
 	clear(keepWarning = false) {
 		this.#requests?.abort();
+		this.#deletion = null;
 		if (!keepWarning) this.#calendarWarning.close();
 		for (const panel of this.#list.querySelectorAll('.accordion-collapse')) {
 			for (const player of panel.querySelectorAll('audio')) player.pause();
@@ -70,12 +84,13 @@ export class EventList {
 		this.#status.hidden = !message;
 	}
 
-	async #load(savedId = null, warning) {
+	async #load(savedId = null, warning, deletion = null) {
 		const from = this.#date.date;
 		if (!from) return;
 		this.clear(savedId !== null && savedId === this.#savedId && warning === undefined);
 		if (warning !== undefined) this.#calendarWarning.show(warning);
 		this.#savedId = savedId;
+		this.#deletion = deletion;
 		this.#requests = new AbortController();
 		const { signal } = this.#requests;
 		try {
@@ -91,8 +106,9 @@ export class EventList {
 					return;
 				}
 				this.#list.append(...events.map(event => this.#card(event, signal)));
-				const panel = this.#list.querySelector(savedId === null ? '.accordion-collapse' : `#choir-event-${savedId}`);
-				if (savedId !== null) {
+				const focusId = deletion ? this.#neighbour(events, deletion).id : savedId;
+				const panel = this.#list.querySelector(focusId === null ? '.accordion-collapse' : `#choir-event-${focusId}`);
+				if (focusId !== null) {
 					panel.addEventListener('shown.bs.collapse', () => {
 						if (signal.aborted) return;
 						const button = panel.previousElementSibling.querySelector('button');
@@ -103,7 +119,11 @@ export class EventList {
 				Collapse.getOrCreateInstance(panel, { toggle: false }).show();
 			});
 		} catch (error) {
-			if (!signal.aborted) this.#setStatus((savedId === null ? '' : 'Event saved. ') + error.message, true);
+			const prefix = deletion?.confirmed ? 'Event deleted. ' : savedId !== null ? 'Event saved. ' : '';
+			if (!signal.aborted) this.#setStatus(prefix + error.message, true);
+		}
+		if (deletion && !signal.aborted && !this.#status.hidden) {
+			this.#status.querySelector('p').focus();
 		}
 	}
 
@@ -166,7 +186,6 @@ export class EventList {
 				body.replaceChildren(this.#details.render(event));
 				if (this.#adminActions && id === this.#savedId) this.#calendarWarning.attach(body);
 				if (this.#adminActions) body.append(this.#actions(id, signal));
-				open?.();
 			});
 		} catch (error) {
 			if (signal.aborted) return;
@@ -179,23 +198,29 @@ export class EventList {
 			retry.textContent = 'Retry';
 			retry.addEventListener('click', () => this.#loadDetail(id, body, signal));
 			body.replaceChildren(message, retry);
-			open?.();
 		}
+		// Wait for the overlay to release focus, including when transitions are disabled.
+		if (!signal.aborted) open?.();
 	}
 
 	#actions(id, signal) {
 		const actions = this.#adminActions.content.cloneNode(true);
 		const errorMessage = actions.querySelector('[role="alert"]');
-		actions.querySelector('[data-action="edit"]').addEventListener('click', async () => {
-			errorMessage.hidden = true;
-			try {
-				await this.#onEdit(id, signal);
-			} catch (error) {
-				if (signal.aborted) return;
-				errorMessage.textContent = error.message;
-				errorMessage.hidden = false;
-			}
-		});
+		for (const [name, open] of Object.entries(this.#actionsByName)) {
+			const button = actions.querySelector(`[data-action="${name}"]`);
+			button.addEventListener('click', async () => {
+				errorMessage.hidden = true;
+				// Give the native dialogs a return target even on browsers that don't focus clicks.
+				button.focus({ preventScroll: true });
+				try {
+					await open(id, signal);
+				} catch (error) {
+					if (signal.aborted) return;
+					errorMessage.textContent = error.message;
+					errorMessage.hidden = false;
+				}
+			});
+		}
 		return actions;
 	}
 }

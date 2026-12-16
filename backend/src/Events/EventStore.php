@@ -90,22 +90,31 @@ final class EventStore
 
 	public function checkCalendarMapping(int $id, string $storedId): void
 	{
-		// Legacy entries have no ownership marker. Never update a shared mapping.
+		// Legacy entries have no ownership marker. Never modify a shared mapping.
 		$query = $this->database->prepare('SELECT 1 FROM events WHERE BINARY gcalid = ? AND id <> ? LIMIT 1');
 		$query->execute([$storedId, $id]);
-		if ($query->fetchColumn()) throw new \RuntimeException('Duplicate calendar mapping.');
+		if ($query->fetchColumn()) throw new AuthProblem(409, 'Another event shares this Calendar entry. Check the links before continuing.');
 	}
 
-	public function syncCalendar(int $id, callable $sync): void
+	private function withEventLock(int $id, callable $work): mixed
 	{
-		// Serialize remote writes per event. Never hold a database transaction across HTTPS.
+		// Edits, sync and deletion share this lock, including the gap between transactions.
 		$lock = 'choir-calendar-' . $id;
 		$query = $this->database->prepare('SELECT GET_LOCK(?, 5)');
 		$query->execute([$lock]);
 		if ((int) $query->fetchColumn() !== 1) {
-			throw new \RuntimeException('Calendar sync is busy.');
+			throw new AuthProblem(409, 'This event is busy. Please try again.');
 		}
 		try {
+			return $work();
+		} finally {
+			$this->database->prepare('SELECT RELEASE_LOCK(?)')->execute([$lock]);
+		}
+	}
+
+	public function syncCalendar(int $id, callable $sync): void
+	{
+		$this->withEventLock($id, function () use ($id, $sync) {
 			// A second administrator may have saved a newer version while we waited.
 			$current = $this->editor($id);
 			if (!$current) throw new \RuntimeException('Event no longer exists.');
@@ -118,14 +127,54 @@ final class EventStore
 				$update->execute([$calendarId, $id, $current['gcalid']]);
 				if ($update->rowCount() !== 1) throw new \RuntimeException('Calendar mapping changed.');
 			}
-		} finally {
-			$this->database->prepare('SELECT RELEASE_LOCK(?)')->execute([$lock]);
+		});
+	}
+
+	public function delete(int $id, string $revision, ?string $calendarId, ?callable $removeCalendarEntry = null): void
+	{
+		if ($id < 1 || $id > 2147483647 || !preg_match('/^[a-f0-9]{64}$/D', $revision)) {
+			throw new AuthProblem(400, 'Invalid event ID or revision. Reopen the event.');
 		}
+
+		$this->withEventLock($id, function () use ($id, $revision, $calendarId, $removeCalendarEntry) {
+			if ($calendarId !== null && $calendarId !== '') {
+				$this->transaction(fn() => $this->checkDeletion($id, $revision, $calendarId));
+				// Only confirmed removal or verified absence may authorise the local delete.
+				// Never keep a MySQL transaction open while contacting Google.
+				if (!$removeCalendarEntry || $removeCalendarEntry($id, $calendarId) !== true) {
+					throw new AuthProblem(409, 'Could not confirm removal of the linked Calendar entry.');
+				}
+			}
+
+			$this->transaction(function () use ($id, $revision, $calendarId) {
+				$this->checkDeletion($id, $revision, $calendarId);
+				$this->deleteRows($id);
+				$parent = $this->database->prepare('DELETE FROM events WHERE id = ?');
+				$parent->execute([$id]);
+				if ($parent->rowCount() !== 1) throw new \RuntimeException('Expected to delete one event.');
+			});
+		});
+	}
+
+	private function checkDeletion(int $id, string $revision, ?string $calendarId): void
+	{
+		$current = $this->readEditor($id, lock: true);
+		// Calendar sync changes gcalid independently of the editor revision.
+		if (!$current || $current['revision'] !== $revision || $current['gcalid'] !== $calendarId) {
+			throw new AuthProblem(409, 'This event or its Calendar link changed or was removed. Refresh and review it again.');
+		}
+		if ($calendarId !== null && $calendarId !== '') $this->checkCalendarMapping($id, $calendarId);
+	}
+
+	private function deleteRows(int $id): void
+	{
+		$this->database->prepare('DELETE FROM roles WHERE eventid = ?')->execute([$id]);
+		$this->database->prepare('DELETE FROM hymns WHERE eventid = ?')->execute([$id]);
 	}
 
 	public function save(array $draft): array
 	{
-		return $this->transaction(function () use ($draft) {
+		$write = function () use ($draft) {
 			$id = $draft['id'];
 			$books = [];
 			if ($id !== null) {
@@ -156,8 +205,7 @@ final class EventStore
 			} else {
 				$this->database->prepare('UPDATE events SET title = ?, `timestamp` = ?, note = ?, updated = ? WHERE id = ?')
 					->execute([...$values, $id]);
-				$this->database->prepare('DELETE FROM roles WHERE eventid = ?')->execute([$id]);
-				$this->database->prepare('DELETE FROM hymns WHERE eventid = ?')->execute([$id]);
+				$this->deleteRows($id);
 			}
 
 			$roles = $this->database->prepare('INSERT INTO roles (eventid, id, role, person) VALUES (?, ?, ?, ?)');
@@ -169,7 +217,9 @@ final class EventStore
 				$hymns->execute([$id, $index + 1, $type, $title === '' ? null : $title, $books[$original] ?? null]);
 			}
 			return ['id' => $id, 'date' => $draft['date']];
-		});
+		};
+		if ($draft['id'] === null) return $this->transaction($write);
+		return $this->withEventLock($draft['id'], fn() => $this->transaction($write));
 	}
 
 	private function transaction(callable $work): mixed

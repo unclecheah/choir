@@ -33,7 +33,7 @@
 			<main id="app" aria-label="Choir events">
 				<div class="event-board">
 					<div id="event-status" class="event-status" hidden>
-						<p role="status"></p>
+						<p role="status" tabindex="-1"></p>
 						<button type="button" class="btn btn-outline-secondary btn-sm" hidden>Retry</button>
 					</div>
 					<div id="choir-events" class="accordion choir-events"></div>
@@ -50,7 +50,7 @@
 				<button type="button" class="event-action" data-action="edit" aria-haspopup="dialog">
 					<i class="bi bi-pencil-square" aria-hidden="true"></i> Edit
 				</button>
-				<button type="button" class="event-action" data-action="delete" disabled>
+				<button type="button" class="event-action" data-action="delete" aria-haspopup="dialog">
 					<i class="bi bi-trash" aria-hidden="true"></i> Delete
 				</button>
 			</div>

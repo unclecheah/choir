@@ -28,6 +28,7 @@ export class EventEditor {
 		description: 'You’ll lose the changes you made to this event.',
 		cancel: 'Keep editing',
 		confirm: 'Discard changes',
+		danger: true,
 		onConfirm: () => this.close(),
 	});
 

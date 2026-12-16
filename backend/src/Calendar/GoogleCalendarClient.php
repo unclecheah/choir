@@ -43,11 +43,16 @@ final class GoogleCalendarClient
 	private function verifiedToken(bool $readOnly = false): string
 	{
 		$token = $readOnly ? $this->account->readOnlyToken() : $this->account->eventToken();
+		$this->verifyAccess($token);
+		return $token;
+	}
+
+	private function verifyAccess(string $token): void
+	{
 		$info = $this->metadata($token);
 		if ($info['name'] !== $this->target->name || !$info['canEdit']) {
 			throw new RuntimeException('Check the calendar name and access role.');
 		}
-		return $token;
 	}
 
 	public function link(int $id, string $storedId): ?string
@@ -58,6 +63,30 @@ final class GoogleCalendarClient
 		$link = $current['htmlLink'] ?? '';
 		return preg_match('~^https://(?:www\.google\.com/calendar/event|calendar\.google\.com/calendar/[^?#]*)\?~D', $link)
 			? $link : null;
+	}
+
+	public function delete(int $id, string $storedId): void
+	{
+		$legacy = $this->target->generation($id, $storedId) === null;
+		$token = $this->verifiedToken();
+		$current = $this->lookup($token, $id, $storedId, $legacy);
+		if ($current !== null) {
+			// A single choir event must never remove a whole recurring series.
+			if (!empty($current['recurrence']) || !in_array($current['status'] ?? null, ['confirmed', 'tentative'], true)) {
+				throw new RuntimeException('Expected a single active Calendar event.');
+			}
+			$path = rawurlencode($this->target->id) . '/events/' . rawurlencode($storedId);
+			try {
+				GoogleHttp::deleteEvent($path, $token, $current['etag']);
+				return;
+			} catch (RuntimeException $error) {
+				// Another writer may have removed it after the lookup. Never repeat DELETE.
+				if (!in_array($error->getCode(), [404, 410], true)) throw $error;
+				if ($this->lookup($token, $id, $storedId, $legacy) !== null) throw $error;
+			}
+		}
+		// A 404 can also mean the service account lost access during the lookup.
+		$this->verifyAccess($token);
 	}
 
 	public function sync(int $id, ?string $storedId, array $entry, ?string $recreate = null): string
@@ -99,7 +128,7 @@ final class GoogleCalendarClient
 	{
 		$path = rawurlencode($this->target->id) . '/events/' . rawurlencode($eventId);
 		try {
-			$current = GoogleHttp::calendarGet($path . '?fields=id,status,etag,extendedProperties,htmlLink', $token);
+			$current = GoogleHttp::calendarGet($path . '?fields=id,status,etag,extendedProperties,htmlLink,recurrence', $token);
 		} catch (RuntimeException $error) {
 			if (in_array($error->getCode(), [404, 410], true)) return null;
 			throw $error;

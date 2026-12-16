@@ -10,6 +10,7 @@ import { DatePicker } from './components/date-picker/DatePicker.js';
 import { EventClient } from './features/events/EventClient.js';
 import { EventList } from './features/events/EventList.js';
 import { EventEditor } from './features/events/editor/EventEditor.js';
+import { DeleteEventDialog } from './features/events/DeleteEventDialog.js';
 import { CalendarPreview } from './features/events/CalendarPreview.js';
 import './styles/auth-bar.css';
 
@@ -35,10 +36,12 @@ const eventList = new EventList({
 	client: eventClient,
 	waitOverlay,
 	onEdit: openEventEditor,
+	onDelete: openDeleteEvent,
 });
 let options = { signUpModes: [] };
 let sessionUser;
 let eventEditor;
+let deleteEventDialog;
 let calendarPreview;
 let config = {};
 
@@ -86,6 +89,7 @@ async function applySession(state) {
 	sessionUser = state.user;
 	if (!isAdmin || sessionUser.id !== previousUser?.id) {
 		eventEditor?.close();
+		deleteEventDialog?.close();
 		calendarPreview?.close();
 	}
 	if (!state.user) {
@@ -146,6 +150,19 @@ async function showSavedEvent(saved) {
 		await calendarPreview.open(saved.calendarPreview);
 	}
 	if (sessionUser?.id === admin && sessionUser.role === 'admin') await eventList.showSaved(saved);
+}
+
+async function openDeleteEvent(id, signal) {
+	if (sessionUser?.role !== 'admin' || !eventDate.reportValidity()) return;
+	const admin = sessionUser.id;
+	const event = await waitOverlay.run(() => eventClient.snapshot(id, signal));
+	if (signal.aborted || sessionUser?.id !== admin || sessionUser.role !== 'admin') return;
+	deleteEventDialog ??= new DeleteEventDialog();
+	deleteEventDialog.open(event, {
+		submit: () => waitOverlay.run(() => eventClient.delete(event, signal)),
+		onDeleted: () => !signal.aborted && eventList.afterDeletion(event, true),
+		onRefresh: () => !signal.aborted && eventList.afterDeletion(event, false),
+	});
 }
 
 async function openEventEditor(id = null, signal) {

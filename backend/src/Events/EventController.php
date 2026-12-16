@@ -11,6 +11,7 @@ use Choir\Auth\AuthSession;
 use Choir\Auth\AuthStore;
 use Choir\Calendar\CalendarEvent;
 use Choir\Calendar\CalendarSync;
+use Choir\Calendar\CalendarTarget;
 use DateTimeImmutable;
 use DateTimeZone;
 use Throwable;
@@ -27,7 +28,7 @@ final class EventController
 		header('Cache-Control: no-store');
 		try {
 			$action = $_GET['action'] ?? 'list';
-			$method = in_array($action, ['save', 'calendar-sync'], true) ? 'POST' : 'GET';
+			$method = in_array($action, ['save', 'delete', 'calendar-sync'], true) ? 'POST' : 'GET';
 			if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== $method) {
 				header('Allow: ' . $method);
 				throw new AuthProblem(405, 'Method not allowed.');
@@ -44,7 +45,7 @@ final class EventController
 			if (!$user) {
 				throw new AuthProblem(401, 'Sign in to view choir events.');
 			}
-			if (in_array($action, ['editor', 'catalogue', 'save', 'calendar-sync', 'calendar-link'], true) && $user['role'] !== 'admin') {
+			if (($method === 'POST' || in_array($action, ['editor', 'catalogue', 'calendar-link'], true)) && $user['role'] !== 'admin') {
 				throw new AuthProblem(403, 'Administrator access is required.');
 			}
 			$input = $method === 'POST' ? $session->postInput($action === 'save' ? 262144 : 1024) : [];
@@ -63,10 +64,11 @@ final class EventController
 			$result = match ($action) {
 				'list' => ['events' => $events->upcoming($this->selectedDate(), $colours, $limit, isset($_GET['id']) ? $this->eventId() : null)],
 				'save' => ['event' => $this->save($events, $input, $calendar, $sync)],
+				'delete' => $this->delete($this->eventId(), $input, $sync),
 				'calendar-sync' => $sync->retry($this->eventId(), $input),
 				'calendar-link' => $sync->link($this->eventId()),
 				'detail' => ['event' => $this->eventDetail($events, $config)],
-				'editor' => ['event' => $events->editor($this->eventId()) ?? throw new AuthProblem(404, 'This event is no longer available.')],
+				'editor' => $this->snapshot($events, $this->eventId()),
 				'catalogue' => ['books' => (new EventMedia($this->webRoot, $config))->scoreCatalogue()],
 				default => throw new AuthProblem(404, 'Event route not found.'),
 			};
@@ -80,6 +82,26 @@ final class EventController
 			http_response_code(503);
 			echo '{"error":"Choir events are temporarily unavailable."}';
 		}
+	}
+
+	private function snapshot(EventStore $events, int $id): array
+	{
+		$event = $events->editor($id);
+		if ($event !== null) return ['event' => $event];
+		// Distinguish verified absence after a lost delete response from a generic 404.
+		http_response_code(404);
+		return ['error' => 'This event is no longer available.', 'missingId' => $id];
+	}
+
+	private function delete(int $id, array $input, CalendarSync $sync): array
+	{
+		$storedId = $input['gcalid'] ?? null;
+		if (count($input) !== 2 || !array_key_exists('gcalid', $input) || !is_string($input['revision'] ?? null)
+			|| ($storedId !== null && $storedId !== '' && (!is_string($storedId) || !CalendarTarget::validStoredId($storedId)))) {
+			throw new AuthProblem(400, 'Invalid deletion request. Review the event again.');
+		}
+		$sync->delete($id, $input['revision'], $storedId);
+		return ['deletedId' => $id];
 	}
 
 	private function save(EventStore $events, array $input, array $calendar, CalendarSync $sync): array

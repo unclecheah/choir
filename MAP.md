@@ -12,7 +12,8 @@
 | `frontend/src/components/searchable-input/` | `SuggestionList` shares one listbox across the editor's free-text comboboxes and handles filtering, positioning and selection. |
 | `frontend/src/features/events/editor/` | Shared admin Add/Edit Event dialog, editable role and hymn rows, validation and saving. |
 | `frontend/src/features/events/editor/EventDraft.js` | Checks the form, shows field errors and compares current values and row order with the opening draft. |
-| `frontend/src/features/events/EventConfirmation.js` | Shared themed confirmation for discarding edits or recreating a Calendar entry. Focus starts on the safe option. |
+| `frontend/src/features/events/EventConfirmation.js`, `event-confirmation.css` | Shared themed confirmation for discarding edits, recreating a Calendar entry and reviewing event deletion. Focus starts on the safe option. |
+| `frontend/src/features/events/DeleteEventDialog.js` | Admin confirmation with the reviewed event, deletion consequences and a refresh action after failure. |
 | `frontend/src/features/events/CalendarWarning.js` | Temporary admin warning above Notes, manual retry and confirmation for missing entries. |
 | `frontend/src/styles/` | Choir styles shared across features. |
 | `frontend/src/styles/themes.css` | Applies the current palette to Bootstrap, page controls, and account dialogs. The event styles use the same colours. |
@@ -28,12 +29,12 @@
 | `backend/src/Calendar/GoogleServiceAccount.php` | Signs a short-lived OAuth assertion for read-only checks and links or event sync. |
 | `backend/src/Calendar/GoogleHttp.php` | Handles verified HTTPS requests to Google's token and Calendar endpoints with timeouts and sanitised errors. |
 | `backend/src/Calendar/CalendarTarget.php` | Selects the configured calendar, recognises legacy IDs and generates separate test and live IDs. |
-| `backend/src/Calendar/GoogleCalendarClient.php` | Checks calendar metadata, looks up linked entries and creates or conditionally updates events. |
-| `backend/src/Calendar/CalendarSync.php` | Coordinates save, retry, confirmed recreation and read-only link lookup in test and live modes. |
+| `backend/src/Calendar/GoogleCalendarClient.php` | Checks calendar metadata and linked entries, creates events and uses version checks for updates and deletion. |
+| `backend/src/Calendar/CalendarSync.php` | Coordinates save, retry, confirmed recreation, read-only link lookup and Google-first event deletion. |
 | `backend/src/Calendar/MissingCalendarEvent.php` | Signals a missing linked event after verifying the selected calendar and access. |
 | `backend/bin/calendar.php` | CLI-only Google Calendar connection check, independent of the event editor. |
 | `frontend/src/features/events/CalendarPreview.js` | Shows the saved entry in a themed, admin-only preview dialog. |
-| `backend/src/Events/EventStore.php` | Reads event lists, details and revisions and saves the event and its ordered rows in one transaction. |
+| `backend/src/Events/EventStore.php` | Reads events and revisions, saves and deletes event rows transactionally, and coordinates edits, deletion and Calendar sync. |
 | `backend/config/local.example.php` | Sample private MySQL, session cookie, mail and Calendar settings. |
 | `backend/database/migrations/auth.sql` | MySQL schema for authentication. Existing event, role, and hymn schema references are in the sibling `choir design` folder. |
 | `backend/bin/auth.php` | CLI commands to migrate the authentication schema, create active admin or member accounts, and prune expired authentication records. |
@@ -179,7 +180,7 @@ The 8px stripe at the start of each event header shows the liturgical colour. Th
 
 The title bar, event container, and event cards use fixed padding. Event headers and bodies share a 16px side inset.
 
-Admins can open **Add Event** next to the date picker or **Edit** at the bottom of an expanded event. **Combine hymns** and **Delete** remain disabled. `main.js` checks the session role and passes the admin actions template from `frontend/index.html` to `EventList`. Members see only the event details and file links.
+Admins can open **Add Event** next to the date picker or **Edit** and **Delete** at the bottom of an expanded event. **Delete** requires confirmation before permanent removal. **Combine hymns** remains disabled. `main.js` checks the session role and passes the admin actions template from `frontend/index.html` to `EventList`. Members see only the event details and file links.
 
 | Request | Behaviour |
 | --- | --- |
@@ -188,6 +189,7 @@ Admins can open **Add Event** next to the date picker or **Edit** at the bottom 
 | `GET /api/index.php?resource=events&action=editor&id=123` | Admins only. `EventStore::editor()` reads the event ID, title, Singapore date and time, note, Calendar ID, last modification time and ordered rows in one transaction. Includes child IDs and legacy hymn book values. |
 | `GET /api/index.php?resource=events&action=catalogue` | Admins only. `EventMedia::scoreCatalogue()` returns PDF filename stems in `books.Hymns` and `books.Psalms`, retaining catalogue tags. |
 | `POST /api/index.php?resource=events&action=save` | Admins only. Requires a JSON body and the session's `X-CSRF-Token`. Returns the saved event ID and Singapore date. |
+| `POST /api/index.php?resource=events&action=delete&id=123` | Admins only. Requires `X-CSRF-Token` and a JSON object with exactly `revision` and `gcalid` from the reviewed snapshot. Returns `{"deletedId":123}` after successful deletion. |
 | `POST /api/index.php?resource=events&action=calendar-sync&id=123` | Admins only, test or live mode, requires `X-CSRF-Token`. Send `{}` to retry or `{"recreate":"<previous Google ID>"}` after confirmation. Returns `calendarWarning` as an object or null. |
 | `GET /api/index.php?resource=events&action=calendar-link&id=123` | Admins only. Returns Google's verified event link and matching ID when available in test or live mode, otherwise a null link. |
 
@@ -288,7 +290,7 @@ Only `test` and `live` contact Google during saves. The CLI checks below can run
 
 ### Google Calendar connection check (Stage 8B)
 
-Use PHP CLI with cURL, OpenSSL and a trusted CA bundle. In the private `backend/config/local.php`, set `calendar.calendar_id` to the shared calendar's ID and `calendar.credentials_file` to the local path of its service-account JSON key. Keep the key outside the public directory and Git. The default path `backend/config/choir-gcal-write.json` is ignored. The development configuration references the existing key in the sibling design folder. Use a private host path when deploying.
+Use PHP CLI with cURL, OpenSSL and a trusted CA bundle. In the private `backend/config/local.php`, set `calendar.calendar_id` to the shared calendar's ID. The development site stores the service-account key beside `local.php` in `backend/config/choir-gcal-write.json` and sets `calendar.credentials_file` to `__DIR__ . '/choir-gcal-write.json'`. Git ignores both private files. Keep the key outside the public directory. On the shared host, the same setting resolves to `/choir/config/choir-gcal-write.json`. Preserve the host's private configuration and key during deployment.
 
 Run this command from the project root even when the site is in preview mode.
 
@@ -354,7 +356,66 @@ WHERE gcalid REGEXP '^([0-9a-f]{20}|r[0-9a-f]{13}[0-9]{6})[0-9]{10}$';
 4. When ready, set `'mode' => 'live'` in the host's private `config/local.php`. Open a known mapped event in Edit and follow its Google link. On the first intended save, verify that the original entry changed in place and the ID stayed the same. For the first new event, verify one entry and a saved ID.
 5. To stop sync, set the host's mode to `off`. This preserves database saves and existing mappings. It does not undo earlier Google updates. Review affected events individually before retrying. Changing modes never triggers a backfill.
 
-Event deletion and score generation remain separate work.
+### Delete Event confirmation (Stage 9A)
+
+**Delete** requests a fresh admin snapshot through `EventClient.snapshot()` and the existing `editor` GET route under the wait overlay. Edit shares this read. Only Edit goes on to request the score catalogue. A failed read displays an error beside the card actions. A list refresh cancels the request. A change of account or loss of admin access dismisses the dialog.
+
+The confirmation shows the title, Singapore date and time including seconds, event ID and consequences. The Calendar sentence appears only for a stored Google ID. **Cancel** starts focused. Before submission, Cancel and Escape return focus to the same Delete button and preserve the filter and open card. Outside clicks are ignored.
+
+### Delete Event storage (Stage 9B)
+
+`EventStore::delete()` handles the database work. No schema change, pending-deletion table or file cleanup is required.
+
+Edits, Calendar sync and deletion now take the same `choir-calendar-<id>` advisory lock. A busy edit or deletion returns a conflict after five seconds. New events still use automatic ID allocation. An edit releases the lock after committing, and the subsequent sync reacquires it and rereads the event.
+
+1. Pass the event ID, reviewed SHA-256 revision and exact stored `gcalid`. The revision excludes the Calendar link. A mismatch in either value or a missing event stops deletion.
+2. For a linked event, first check the locked event and its ordered rows and reject duplicate mappings. End this transaction before invoking the Calendar removal callback with the event ID and stored Google ID. The advisory lock remains held. Only an explicit `true` for confirmed removal or verified absence allows deletion to continue. A missing callback, failure or uncertain outcome preserves the local event.
+3. In the final transaction, lock and check the event, children and mapping again. Delete roles and hymns by `eventid`, then delete the parent by `id`. Require exactly one parent row and roll back on failure. Unlinked events (NULL or empty string) go directly to this transaction. Release the advisory lock on success or failure.
+
+### Google Calendar deletion and recovery (Stage 9C)
+
+`CalendarSync::delete($id, $revision, $storedId)` coordinates both systems. Unlinked events skip Google entirely. Linked events require `test` or `live` mode and pass the Stage 9B checks before contacting Google.
+
+The client checks the configured target, calendar name, write access, exact entry ID and ownership using the same rules as sync. Only legacy live entries may lack the ownership marker on an active event. A recurring series cannot be deleted through a single choir event. The client sends one [Events.delete](https://developers.google.com/workspace/calendar/api/v3/reference/events/delete) request with no body, `sendUpdates=none` and the [If-Match version check](https://developers.google.com/workspace/calendar/api/guides/version-resources) using the entry's ETag. Only an empty HTTP 200 or 204 confirms a successful DELETE.
+
+| Outcome | Recovery |
+| --- | --- |
+| Entry already cancelled or missing | Recheck calendar access before allowing local deletion. A 404 or 410 from DELETE requires another lookup of the exact entry. A missing calendar or lost access blocks deletion. |
+| Version conflict (412), failed checks, timeout or unexpected response | Keep the local event. Review the Google entry before a new confirmation. Never automatically repeat DELETE or recreate the entry. |
+| Google removal confirmed, then MySQL fails | Reread the local event. If it is gone, deletion is complete. If it remains, report the partial result and require fresh review. If MySQL is unreachable, report the uncertainty and refresh the list when available. |
+| Fresh confirmation after partial failure | Check the revision, mapping and remote state again. Verified absence lets MySQL finish without a second Google write. |
+
+### Delete Event workflow (Stage 9D)
+
+**Delete Event** submits once under the shared wait overlay. The API checks the current admin session, CSRF token, JSON body, positive event ID and reviewed revision and Calendar mapping. Preserve NULL and empty strings exactly as returned by the editor. Past and future events follow the same flow. All files stay in place, including combined scores and PPTs.
+
+On success, the accordion reloads from the selected date and clears old Calendar warnings. It opens and focuses the next event by Singapore start time and ID, falling back to the previous event or the empty list message. If the list fails to load, **Retry** repeats only the read.
+
+A lost, malformed or unconfirmed response triggers an admin snapshot read. Only a 404 containing the matching `missingId` confirms absence. A stale review, expired request or other failure displays an inline error and disables resubmission. **Refresh list** or Escape closes the error and reloads the current list, preferring the original event if it remains. Start a new confirmation to try again. Session refresh never replays a delete POST.
+
+### Delete Event verification and deployment (Stage 9E)
+
+On 16 December 2026 the production build ran locally in the [shared host layout](#shared-host) with a temporary PHP site and disposable MariaDB. Chrome opened and cancelled the dialog, then confirmed deletion of one guest-free event on **Christus Dominus – Test**. A separate Google lookup returned `cancelled` for that ID. The event, role and hymn tables were empty afterward. Local Calendar mode stayed in `test`. The production host and live Calendar writes have not been tested.
+
+For repeat testing, use a separate database, synthetic accounts and a new disposable event with its own ID, role and hymn. Keep existing records, including local event **#543**, out of deletion tests. Verify the calendar name and write access with `php backend/bin/calendar.php check-test` before creating a real test entry.
+
+| Check | Expected result |
+| --- | --- |
+| Cancel, Escape and keyboard navigation at 360px in all four themes | No POST. The same date, expanded event and Delete button keep their place. |
+| Member, expired session, invalid CSRF token, incorrect method or malformed body | Access or input error before deletion. |
+| Stale revision, changed link, duplicate mapping or competing edit | No deletion of unreviewed data. A manual refresh obtains the current state. |
+| Double click, lost reply or failed list reload | One POST per confirmation. Recovery reads the event or reloads the list. |
+| Simulated Google timeout, lost access, changed ETag or MySQL rollback | Follow the [recovery table](#google-calendar-deletion-and-recovery-stage-9c). Verify that the site retains all local rows on rollback. |
+| Successful deletion, including same-time events and the last card | Correct next, previous or empty-state focus. Shared media, combined PDFs and both numbered and fallback PPTs remain unchanged. |
+
+#### Deploying Delete Event
+
+1. Back up the previous release, private settings and database. Pause admin writes during deployment. Run `php bin/events.php check` from the private host directory and follow [database preparation](#event-database-preparation) if necessary. Delete adds no schema changes. Check the [production mappings and calendar](#rollout-on-the-shared-host) before enabling linked deletions.
+2. Build with `npm.cmd --prefix frontend run build`. Publish the matching PHP code and public API first, then the new hashed assets and finally `index.html`. Keep the previous assets available for open tabs. Follow the [directory table](#shared-host) and preserve the host's config, private key and data. Never upload local credentials or test mappings.
+3. Confirm that the host's own `calendar.mode` and target are correct. **Modes `off` and `preview` block linked deletions only.** An unlinked event can still be permanently deleted. Run `php bin/calendar.php check` from the private host directory to check the production calendar without writing.
+4. Reload the site. Check the member view, then as an admin open **Delete**, verify the event details and press **Cancel**. Confirm that the date and focus are preserved. Keep destructive checks on the isolated test installation. Resume writes after verification.
+
+**Rollback.** Pause admin writes and restore the matching previous backend, API and frontend. Rolling back code cannot recover deleted data. For an interrupted deletion, check both the exact event ID and Calendar entry before retrying. For an unintended deletion, restore the backup to a separate database and review the affected event and its children before restoring those rows. Verify the Calendar entry and mapping separately before resuming sync.
 
 ### Runtime configuration
 
@@ -393,6 +454,6 @@ For scores and recordings, the two category folders are `Hymns` and `Psalms`. Th
 | `/choir.unclecheah.com/images/backgrounds/` | Live background image directory. Add images here on the host to include them in the rotation without a build. |
 | `/choir.unclecheah.com/data/music/` | Persistent public score PDFs and recordings. |
 | `/choir.unclecheah.com/data/ppt/` | Persistent public PowerPoints. |
-| `/choir/` | Contents of `backend/`, plus the host's private `config/local.php`. |
+| `/choir/` | Deploy `backend/bootstrap.php`, `src/`, `bin/`, `database/` and `config/local.example.php`. Keep the host's existing private `config/local.php` and service-account key. |
 
 Deployments preserve `config.json`, `images/backgrounds/`, `data/`, and the private `config/local.php`. The PHP entry point expects `choir.unclecheah.com` and `choir` to share a parent directory on the host, with `/choir` outside the public document root. The browser calls `/api/index.php` on the choir domain.
