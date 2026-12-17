@@ -90,7 +90,7 @@ export class EventDraft {
 	#update(input, committed = false) {
 		if (!input.matches('input, textarea')) return;
 		const row = input.closest('li');
-		for (const field of row ? row.querySelectorAll('input') : [input]) {
+		for (const field of row ? row.querySelectorAll('input, textarea') : [input]) {
 			if (field === this.#form.elements.start && !committed && !field.hasAttribute('aria-invalid')) continue;
 			this.#mark(field, this.#message(field));
 		}

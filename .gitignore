@@ -4,3 +4,7 @@
 /backend/config/choir-gcal-write.json
 /public_html/config.json
 /public_html/data/
+/tools/pdf/pdf-backup/
+/tools/pdf/pdf-upload/
+/tools/pdf/pdf-reports/
+/tools/pdf/vendor/

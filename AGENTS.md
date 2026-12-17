@@ -127,6 +127,15 @@
 - Vocals / Musician radio button
 - default hymn (configurable) + all hymns for the event
 - drag grip for re-ordering
+- open a modal similar to edit modal (only hymns), allow editing
+- combine into eventid.V.pdf or eventid.M.pdf (for vocals / Musician respectively)
+- create a button each to open these files (if they exist) in another tab
+- some PDF may be of a higher version than 1.4 (which includes /ObjStm); that will not work with FPDI library. What is your suggestion?
+- refer to /choir design/pdf as reference (files.php has a combine() and a getCombined() functions).
+
+##	link to PPT
+- filename format CTK yyyymmdd Title.eventid.pptx
+- if PPT exists (based on eventid), create a button to link to it
 
 ##	Hymn
 - Hymns include scores and media

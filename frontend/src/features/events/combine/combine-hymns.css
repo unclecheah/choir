@@ -1,0 +1,38 @@
+#combine-event {
+	display: grid;
+	gap: 3px;
+	margin-bottom: 20px;
+	overflow-wrap: anywhere;
+}
+
+#combine-event span {
+	font-size: .875rem;
+	font-variant-numeric: tabular-nums;
+	color: var(--choir-quiet);
+}
+
+.combine-score legend {
+	float: none;
+	margin-bottom: 10px;
+	color: var(--choir-heading);
+	font-size: .875rem;
+	font-weight: 600;
+	letter-spacing: .04em;
+	text-transform: uppercase;
+}
+
+.combine-score label {
+	min-height: 44px;
+	gap: 10px;
+	margin-right: 6px;
+	cursor: pointer;
+}
+
+.combine-score label:has(:checked) {
+	color: var(--choir-link);
+	border-color: currentColor;
+	background: var(--choir-row);
+}
+
+.combine-score label:hover { border-color: var(--choir-link); }
+.combine-score input { width: 1rem; height: 1rem; accent-color: var(--choir-link); }

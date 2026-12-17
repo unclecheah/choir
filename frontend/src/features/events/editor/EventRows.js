@@ -1,4 +1,5 @@
 import { SortableRows } from '../../../components/SortableRows.js';
+import { ScoreField } from './ScoreField.js';
 import './event-rows.css';
 
 const definitions = {
@@ -14,6 +15,9 @@ const definitions = {
 
 export class EventRows {
 	#kind;
+	#prefix;
+	#requireFirst;
+	#scores = new WeakMap();
 	#list;
 	#add;
 	#status;
@@ -21,22 +25,25 @@ export class EventRows {
 	#suggestions;
 	#sequence = 0;
 
-	constructor(body, kind, suggestions) {
+	constructor(body, kind, suggestions, { requireFirst = true } = {}) {
 		this.#kind = kind;
+		this.#requireFirst = requireFirst;
+		const scope = body.closest('dialog').id;
+		this.#prefix = scope + '-' + kind;
 		this.#suggestions = suggestions;
 		const section = document.createElement('section');
 		section.className = 'event-rows';
-		section.setAttribute('aria-labelledby', `editor-${kind}s`);
+		section.setAttribute('aria-labelledby', this.#prefix + 's-heading');
 		section.innerHTML = `
 			<header>
-				<h3 id="editor-${kind}s">${kind === 'role' ? 'Roles' : 'Hymns'}</h3>
+				<h3 id="${this.#prefix}s-heading">${kind === 'role' ? 'Roles' : 'Hymns'}</h3>
 				<button type="button" class="event-action" data-add="${kind}">
 					<i class="bi bi-plus-lg" aria-hidden="true"></i>Add ${kind}
 				</button>
 			</header>
 			<p class="event-rows__hint">
-				${kind === 'hymn' ? '<span id="hymn-search-help"></span>' : ''}
-				<span id="${kind}-help">Drag the grip or focus it and use the up and down arrows.</span>
+				${kind === 'hymn' ? `<span id="${scope}-search-help" data-search-help></span>` : ''}
+				<span id="${this.#prefix}-help">Drag the grip or focus it and use the up and down arrows.</span>
 			</p>
 			<ol></ol>
 			<span class="visually-hidden" role="status"></span>`;
@@ -68,8 +75,11 @@ export class EventRows {
 
 	get pairs() {
 		return Array.from(this.#list.children, row => {
-			const [first, second] = row.querySelectorAll('input');
-			return { first, second, book: row.dataset.book, originalId: row.hasAttribute('data-row-id') ? Number(row.dataset.rowId) : null };
+			const [first, second] = row.querySelectorAll('input, textarea');
+			return {
+				first, second, book: row.dataset.book, score: this.#scores.get(row),
+				originalId: row.hasAttribute('data-row-id') ? Number(row.dataset.rowId) : null,
+			};
 		});
 	}
 
@@ -78,9 +88,9 @@ export class EventRows {
 		// Keep legacy metadata attached to the row even when its position changes.
 		if (item.id != null) row.dataset.rowId = item.id;
 		if (item.book != null) row.dataset.book = item.book;
-		const key = `${this.#kind}-${++this.#sequence}`;
+		const key = `${this.#prefix}-${++this.#sequence}`;
 		row.innerHTML = `
-			<button type="button" data-grip aria-describedby="${this.#kind}-help">
+			<button type="button" data-grip aria-describedby="${this.#prefix}-help">
 				<i class="bi bi-grip-vertical" aria-hidden="true"></i>
 			</button>
 			<div class="event-rows__fields"></div>
@@ -89,21 +99,32 @@ export class EventRows {
 		for (const { key: name, label, icon, limit } of definitions[this.#kind]) {
 			const field = document.createElement('div');
 			field.className = 'event-field';
-			field.innerHTML = `
-				<input id="${key}-${name}" name="${this.#kind}s[${name}][]" placeholder=" " maxlength="${limit}">
-				<label for="${key}-${name}"><i class="bi bi-${icon}" aria-hidden="true"></i>${label}</label>`;
-			const input = field.querySelector('input');
+			const input = document.createElement(name === 'title' ? 'textarea' : 'input');
+			input.id = key + '-' + name;
+			input.name = `${this.#kind}s[${name}][]`;
+			input.placeholder = ' ';
+			input.maxLength = limit;
 			input.value = item[name] ?? '';
+			if (name === 'title') this.#wrapTitle(input, field);
+			field.innerHTML = `<label for="${input.id}"><i class="bi bi-${icon}" aria-hidden="true"></i>${label}</label>`;
+			field.prepend(input);
 			fields.append(field);
 			this.#suggestions.attach(input, name, fields);
 		}
-		const [first, second] = fields.querySelectorAll('input');
-		first.dataset.requiredMessage = this.#kind === 'role' ? 'Enter a role for this person.' : 'Enter a hymn type.';
-		const updateRequirement = () => {
-			first.required = Boolean(second.value.trim());
-		};
-		updateRequirement();
-		second.addEventListener('input', updateRequirement);
+		if (this.#kind === 'hymn') {
+			this.#scores.set(row, new ScoreField(fields, this.#suggestions, {
+				book: item.scoreBook, required: !this.#requireFirst,
+			}));
+		}
+		if (this.#requireFirst) {
+			const [first, second] = fields.querySelectorAll('input, textarea');
+			first.dataset.requiredMessage = this.#kind === 'role' ? 'Enter a role for this person.' : 'Enter a hymn type.';
+			const updateRequirement = () => {
+				first.required = Boolean(second.value.trim());
+			};
+			updateRequirement();
+			second.addEventListener('input', updateRequirement);
+		}
 		row.querySelector('[data-remove]').addEventListener('click', () => {
 			this.#sort.cancel();
 			const neighbor = row.nextElementSibling ?? row.previousElementSibling;
@@ -114,6 +135,20 @@ export class EventRows {
 		});
 		this.#list.append(row);
 		return row;
+	}
+
+	#wrapTitle(input, field) {
+		// Wrap visually while keeping a single filename, including after a paste.
+		input.rows = 1;
+		input.addEventListener('keydown', event => {
+			if (event.key === 'Enter' && !event.isComposing) event.preventDefault();
+		});
+		const update = () => {
+			if (input.value.includes('\n')) input.value = input.value.replace(/\n/g, ' ');
+			if (!CSS.supports('field-sizing', 'content')) field.dataset.wrap = input.value;
+		};
+		update();
+		input.addEventListener('input', update);
 	}
 
 	#numberRows() {

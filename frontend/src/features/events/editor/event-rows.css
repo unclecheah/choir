@@ -34,6 +34,24 @@
 }
 
 .event-rows__fields input:not(:focus) { text-overflow: ellipsis; }
+.event-rows__fields .event-field textarea {
+	field-sizing: content;
+	resize: none;
+	overflow: hidden;
+	overflow-wrap: anywhere;
+}
+
+/* Match the field's natural height on browsers without field-sizing. */
+.event-field[data-wrap] { display: grid; grid-template-columns: minmax(0, 1fr); }
+.event-field[data-wrap] textarea, .event-field[data-wrap]::after { grid-area: 1 / 1; }
+.event-field[data-wrap]::after {
+	content: attr(data-wrap) ' ';
+	visibility: hidden;
+	padding: 13px 14px;
+	border: 1px solid transparent;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
 
 .event-rows li button {
 	height: 44px;

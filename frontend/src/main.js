@@ -10,6 +10,7 @@ import { DatePicker } from './components/date-picker/DatePicker.js';
 import { EventClient } from './features/events/EventClient.js';
 import { EventList } from './features/events/EventList.js';
 import { EventEditor } from './features/events/editor/EventEditor.js';
+import { CombineHymnsDialog } from './features/events/combine/CombineHymnsDialog.js';
 import { DeleteEventDialog } from './features/events/DeleteEventDialog.js';
 import { CalendarPreview } from './features/events/CalendarPreview.js';
 import './styles/auth-bar.css';
@@ -35,12 +36,14 @@ const eventList = new EventList({
 	status: document.getElementById('event-status'),
 	client: eventClient,
 	waitOverlay,
+	onCombine: openCombineHymns,
 	onEdit: openEventEditor,
 	onDelete: openDeleteEvent,
 });
 let options = { signUpModes: [] };
 let sessionUser;
 let eventEditor;
+let combineHymns;
 let deleteEventDialog;
 let calendarPreview;
 let config = {};
@@ -89,6 +92,7 @@ async function applySession(state) {
 	sessionUser = state.user;
 	if (!isAdmin || sessionUser.id !== previousUser?.id) {
 		eventEditor?.close();
+		combineHymns?.close();
 		deleteEventDialog?.close();
 		calendarPreview?.close();
 	}
@@ -163,6 +167,15 @@ async function openDeleteEvent(id, signal) {
 		onDeleted: () => !signal.aborted && eventList.afterDeletion(event, true),
 		onRefresh: () => !signal.aborted && eventList.afterDeletion(event, false),
 	});
+}
+
+async function openCombineHymns(id, signal) {
+	if (sessionUser?.role !== 'admin') return;
+	const admin = sessionUser.id;
+	const { event, books } = await waitOverlay.run(() => eventClient.editorData(id, signal));
+	if (signal.aborted || sessionUser?.id !== admin || sessionUser.role !== 'admin') return;
+	combineHymns ??= new CombineHymnsDialog(config);
+	combineHymns.open(event, books);
 }
 
 async function openEventEditor(id = null, signal) {

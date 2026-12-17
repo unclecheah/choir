@@ -28,10 +28,14 @@ export class SuggestionList {
 	}
 
 	attach(input, options, { minimum = 0 } = {}) {
-		input.setAttribute('role', 'combobox');
+		if (input instanceof HTMLTextAreaElement) {
+			input.setAttribute('aria-haspopup', 'listbox');
+		} else {
+			input.setAttribute('role', 'combobox');
+			input.setAttribute('aria-expanded', 'false');
+		}
 		input.setAttribute('aria-autocomplete', 'list');
 		input.setAttribute('aria-controls', this.#list.id);
-		input.setAttribute('aria-expanded', 'false');
 		input.autocomplete = 'off';
 		const show = (all = false) => {
 			const query = input.value.trim();
@@ -69,7 +73,7 @@ export class SuggestionList {
 
 	close() {
 		if (!this.#input) return;
-		this.#input.setAttribute('aria-expanded', 'false');
+		if (this.#input.hasAttribute('aria-expanded')) this.#input.setAttribute('aria-expanded', 'false');
 		this.#input.removeAttribute('aria-activedescendant');
 		this.#input = null;
 		this.#items = [];
@@ -104,7 +108,7 @@ export class SuggestionList {
 		this.#list.setAttribute('aria-label', input.labels[0].textContent + ' suggestions');
 		this.#list.hidden = false;
 		this.#list.scrollTop = 0;
-		input.setAttribute('aria-expanded', 'true');
+		if (input.hasAttribute('aria-expanded')) input.setAttribute('aria-expanded', 'true');
 		this.#position();
 	}
 
@@ -147,7 +151,7 @@ export class SuggestionList {
 	#choose(index) {
 		const input = this.#input;
 		input.value = this.#items[index].value;
-		input.dispatchEvent(new Event('input', { bubbles: true }));
+		input.dispatchEvent(new CustomEvent('input', { bubbles: true, detail: this.#items[index] }));
 		input.dispatchEvent(new Event('change', { bubbles: true }));
 		this.close();
 	}

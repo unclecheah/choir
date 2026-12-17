@@ -11,6 +11,9 @@
 | `frontend/src/components/SortableRows.js` | Reorders list items by grip with pointer and keyboard input. Scrolls the enclosing form when dragging near its edges. |
 | `frontend/src/components/searchable-input/` | `SuggestionList` shares one listbox across the editor's free-text comboboxes and handles filtering, positioning and selection. |
 | `frontend/src/features/events/editor/` | Shared admin Add/Edit Event dialog, editable role and hymn rows, validation and saving. |
+| `frontend/src/features/events/combine/` | Admin Combine Hymns dialog and styles. Uses the editor’s hymn rows and suggestions for a separate in-memory draft. |
+| `frontend/src/features/events/editor/ScoreField.js` | Connects a hymn title and type to catalogue matching, the full PDF link and field feedback. |
+| `frontend/src/features/events/editor/ScorePreview.js`, `firstPage.js`, `score-preview.css` | Shared first-page popup and on-demand PDF.js renderer for the event list, Add, Edit and Combine. |
 | `frontend/src/features/events/editor/EventDraft.js` | Checks the form, shows field errors and compares current values and row order with the opening draft. |
 | `frontend/src/features/events/EventConfirmation.js`, `event-confirmation.css` | Shared themed confirmation for discarding edits, recreating a Calendar entry and reviewing event deletion. Focus starts on the safe option. |
 | `frontend/src/features/events/DeleteEventDialog.js` | Admin confirmation with the reviewed event, deletion consequences and a refresh action after failure. |
@@ -40,6 +43,7 @@
 | `backend/bin/auth.php` | CLI commands to migrate the authentication schema, create active admin or member accounts, and prune expired authentication records. |
 | `backend/bin/events.php` | CLI commands to check the legacy event tables and prepare the database for event saves. |
 | `backend/src/Events/EventMigration.php` | Checks event columns, storage engines, keys and row integrity. Applies only the missing event ID and ordering changes. |
+| `tools/pdf/` | Local [score PDF utility](#score-pdf-utility). Scans with FPDI and prepares verified PDF 1.4 copies for manual upload. Exclude this folder from deployment. |
 
 ## Development
 
@@ -176,11 +180,11 @@ In the shared host's private `backend/config/local.php`, set `auth.base_url` to 
 
 The signed-in page starts at today's date in Asia/Singapore. It lists up to `maxEvents` in one accordion from midnight on the selected date, earliest first, including any events earlier that same day. Hover over a header to see its event ID. The page loads the first event through the shared wait overlay and opens it when its details are ready. When another event is selected, the current card stays open until the new details arrive. Changing the date clears the previous list and opens the first result for the new date.
 
-The 8px stripe at the start of each event header shows the liturgical colour. The expanded event shows Notes, Roles, Hymns and available event files in that order. Nonempty notes have a 3px vertical bar in the theme's heading colour. The role and person columns align with the hymn type and title columns, with a fixed 140px width for role and type. When the table's available width is 40rem or less, each role and hymn stacks its fields vertically. A music file icon identifies linked scores. An external general recording uses an icon link with an accessible name.
+The 8px stripe at the start of each event header shows the liturgical colour. The expanded event shows Notes, Roles, Hymns and available event files in that order. Nonempty notes have a 3px vertical bar in the theme's heading colour. The role and person columns align with the hymn type and title columns, with a fixed 140px width for role and type. When the table's available width is 40rem or less, each role and hymn stacks its fields vertically. A PDF icon precedes each linked score. An external general recording uses an icon link with an accessible name.
 
 The title bar, event container, and event cards use fixed padding. Event headers and bodies share a 16px side inset.
 
-Admins can open **Add Event** next to the date picker or **Edit** and **Delete** at the bottom of an expanded event. **Delete** requires confirmation before permanent removal. **Combine hymns** remains disabled. `main.js` checks the session role and passes the admin actions template from `frontend/index.html` to `EventList`. Members see only the event details and file links.
+Admins can open **Add Event** next to the date picker or **Combine hymns**, **Edit** and **Delete** at the bottom of an expanded event. **Delete** requires confirmation before permanent removal. `main.js` checks the session role and passes the admin actions template from `frontend/index.html` to `EventList`. Members see only the event details and file links.
 
 | Request | Behaviour |
 | --- | --- |
@@ -417,6 +421,39 @@ For repeat testing, use a separate database, synthetic accounts and a new dispos
 
 **Rollback.** Pause admin writes and restore the matching previous backend, API and frontend. Rolling back code cannot recover deleted data. For an interrupted deletion, check both the exact event ID and Calendar entry before retrying. For an unintended deletion, restore the backup to a separate database and review the affected event and its children before restoring those rows. Verify the Calendar entry and mapping separately before resuming sync.
 
+### Combine Hymns draft (Stage 10A)
+
+**Combine hymns** opens for admins on past and future events. Each opening uses `EventClient.editorData()` to read a fresh event and score catalogue under the wait overlay. The modal displays the event ID, title and Singapore start time with seconds. It starts on **Vocals**. Switching to **Musician** retains the same editable list so the admin can substitute arrangements manually.
+
+Set `hymns.defaultHymns` in the public runtime config to an ordered list of paths relative to `data/music/scores/`. The default is `[]`. For example, the following property belongs inside `hymns` alongside `types`.
+
+```json
+"defaultHymns": [
+	"Hymns/A Banquet Is Prepared [SPG001].pdf",
+	"Psalms/Psalm 008 - How Great Is Your Name (AC).pdf"
+]
+```
+
+Each `Hymns/<title>.pdf` or `Psalms/<title>.pdf` entry adds an editable row of type `--` before the event’s titled hymns. The draft retains the book and shows the title without the directory or extension. Malformed paths are ignored. Event rows without titles are omitted. Duplicates are preserved. The list can start empty.
+
+Add, Edit and Combine share `EventRows`, `EventSuggestions` and `SortableRows`. Long hymn titles wrap and grow with the field. Pasted line breaks become spaces. Enter selects a highlighted suggestion. Only Combine allows a title without a type. Adding, removing, reordering and editing rows changes only the combination draft.
+
+**Reset** confirms before restoring the opening rows, keeping the selected version. **Cancel** and Escape protect changes to the list or version. Escape closes an open suggestion list first. Outside clicks are ignored. Closing returns focus to the accordion action. Changing admin or losing access dismisses the draft.
+
+The dialog’s **Combine** button stays disabled pending PDF generation. Stage 10A makes no event, Calendar or file writes. Existing combined PDF links remain available. Local checks used the Vite build and isolated Chrome with mock responses, including 360px layout, all four themes, keyboard and pointer ordering, long titles, discard and reset, missing data, member visibility and cancellation of Delete on a synthetic event.
+
+### Score matching and previews (Stage 10B)
+
+Members and admins can preview individual scores on the main page. Hover over just the PDF icon for 350 ms or focus the hymn link with the keyboard. Moving across the title alone does not trigger a preview. Clicking or tapping either the title or icon opens the full score in a new tab. The accordion uses the existing score URLs from the event detail response. Collapsing an event or clearing the list cancels pending previews and clears cached pages. Combined scores and PowerPoint buttons retain their normal links.
+
+Add, Edit and Combine use the latest admin catalogue. A title must match the complete filename stem, including case, spacing and tags. Use lowercase `.pdf` extensions on the host. A configured default uses the specified book. A suggestion selection uses the chosen book, including when both books contain the same title. Manual title input clears that choice. A Psalm type or title starting with “Psalm” then prioritises Psalms, with Hymns first otherwise. The preview’s book choice is local to the draft and leaves the existing event save format unchanged.
+
+Matched titles show a PDF icon. Click or tap to open the full score in a new tab. After 350 ms of mouse hover or keyboard focus, the dialog shows the first page beside the link. Escape, moving away, scrolling or changing rows dismisses the popup. PDF.js and its worker load on demand from the site. The popup keeps up to four rendered pages in memory per open dialog. A preview failure leaves the link usable.
+
+Missing scores show **Score not found** on opening or leaving the field. Add and Edit still allow free-text titles. Combine ignores completely blank pairs, requires at least one score and flags type-only rows, unmatched titles and an unavailable catalogue. Reopen the dialog to refresh the catalogue. These checks are local. The **Combine** button remains disabled until the PDF workflow is connected. The server must recheck the chosen files before generating a score.
+
+Build with the dependencies from `frontend/package-lock.json`. Deploy the complete `dist/assets/` directory, including the dynamically imported first-page JavaScript and the PDF worker’s `.mjs` file. The host must serve the worker with a JavaScript MIME type. No PDF processing service is needed for previews.
+
 ### Runtime configuration
 
 Edit `public_html/config.json` locally or `/choir.unclecheah.com/config.json` on the host. Reload the page to apply changes.
@@ -444,6 +481,30 @@ To enable all four on an existing installation, set `theme.available` to `["midn
 | `/data/ppt/CTK 20261213 Year B 3rd Sunday of Advent.123.pptx` | Uses the event date and ID. With no ID match, one unnumbered deck for the date can serve as a fallback. |
 
 For scores and recordings, the two category folders are `Hymns` and `Psalms`. The app matches the title in both categories, preferring `Psalms` for a Psalm type or a title starting with “Psalm” and `Hymns` for other entries. The event details include links only for available files.
+
+## Score PDF utility
+
+Run from the project root or double-click `tools/pdf/pdf.cmd` on Windows for a menu. The CLI uses PHP 8.1+ with FPDF and FPDI from `tools/pdf/vendor/` or the sibling `choir design/pdf/` reference. For a fresh checkout without the reference, run `composer install` in `tools/pdf/`. Conversion requires Ghostscript (`gswin64c` on Windows, `gs` elsewhere) and `qpdf` on PATH. The tool runs locally without the web app, MySQL or Calendar.
+
+```powershell
+php tools/pdf/pdf.php
+php tools/pdf/pdf.php scan
+php tools/pdf/pdf.php scan --csv
+php tools/pdf/pdf.php convert
+php tools/pdf/pdf.php scan --dir "D:\Other Scores"
+```
+
+No arguments displays help. Both `scan` and `convert` recursively check `public_html/data/music/scores/` or a different root supplied with `--dir`. Choose the parent of the book folders to retain them in the output. A scan lists scores above 1.4, compressed cross-reference streams that block FPDI and unreadable files. It checks the header and the catalogue version when FPDI can read it, imports every page and builds a test PDF in memory. A newer version can still be compatible. Unreadable or protected files need manual review.
+
+**Convert** offers all eligible scores above 1.4, only FPDI-incompatible scores, or individual file numbers. Review the selected paths and enter `YES` to replace those sources. Anything else cancels. The following paths are relative to `tools/pdf/` and use one Singapore timestamp per run.
+
+| Output | Contents |
+| --- | --- |
+| `pdf-backup/YYYYMMDD-HHMMSS/` | Verified copies of originals, including backups retained after conversion failures. |
+| `pdf-upload/YYYYMMDD-HHMMSS/` | Successful conversions with the same names and relative subfolders as the selected sources. Upload the contents of this timestamp folder into the host's `data/music/scores/` when using the default root. |
+| `pdf-reports/YYYYMMDD-HHMMSS.csv` | Full scan with original versions, FPDI results, diagnostics and conversion outcomes. Written on confirmed batches or by `scan --csv`. |
+
+Ghostscript targets PDF 1.4 without downsampling. For compressed cross-references, qpdf first expands the data into a temporary file. Converted files must pass qpdf checks, FPDI import and output, version, page count and page dimension checks. The tool verifies the upload copy and checks that the source is unchanged before renaming its replacement into place. Review the printed music visually before uploading. Restore an original by copying its backup to the corresponding source path. Generated folders are Git-ignored and retained until manually removed.
 
 ## Shared host
 

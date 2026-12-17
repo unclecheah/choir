@@ -80,8 +80,9 @@ export class EventDetails {
 			const title = hymn.title;
 			if (!title?.trim()) continue;
 			if (hymn.score) {
-				const score = link('', hymn.score, 'hymn-score');
-				const icon = element('i', 'bi bi-file-earmark-music');
+				const score = link('', hymn.score, 'hymn-score score-link');
+				const icon = element('i', 'bi bi-file-earmark-pdf');
+				icon.setAttribute('data-preview-icon', '');
 				icon.setAttribute('aria-hidden', 'true');
 				score.append(icon, title);
 				titleCell.append(score);

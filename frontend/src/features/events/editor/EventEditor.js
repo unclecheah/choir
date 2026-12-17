@@ -37,6 +37,7 @@ export class EventEditor {
 		this.#save = save;
 		this.#onSaved = onSaved;
 		const defaultTime = validTime(config.events?.defaultTime) ? config.events.defaultTime : events.defaultTime;
+		this.#dialog.id = 'event-editor';
 		this.#dialog.className = 'event-editor login-modal--fade';
 		this.#dialog.setAttribute('aria-labelledby', 'event-editor-heading');
 		this.#dialog.setAttribute('aria-describedby', 'event-editor-status');
@@ -124,10 +125,7 @@ export class EventEditor {
 		fields.gcalid.value = gcalid ?? '';
 		this.#suggestions.setCatalogue(books);
 		this.#roles.reset(editing ? roles : [{}]);
-		this.#hymns.reset(editing ? hymns : this.#suggestions.defaultHymns());
-		this.#form.querySelector('#hymn-search-help').textContent = books?.Hymns?.length || books?.Psalms?.length
-			? 'Type at least two characters to search scores, or enter your own title.'
-			: 'Score suggestions are unavailable. You can still enter your own titles.';
+		this.#hymns.reset(editing ? hymns : this.#suggestions.initialTypeRows());
 		this.#form.querySelector('.event-editor__body').scrollTop = 0;
 		this.#draft.begin(id, revision);
 		this.#fade.open();

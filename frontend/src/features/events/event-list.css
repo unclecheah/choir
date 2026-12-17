@@ -142,7 +142,7 @@
 .event-hymns tbody tr { border-top: 1px solid var(--bs-border-color); }
 
 .hymn-score { display: inline-flex; align-items: baseline; gap: 7px; font-weight: 570; }
-.hymn-score .bi { flex: none; }
+.hymn-score .bi { flex: none; font-size: 1.125rem; line-height: 1; }
 
 [data-choir-theme="parchment"] .choir-event__heading > span {
 	font: 650 1.1875rem/1.25 Georgia, serif;

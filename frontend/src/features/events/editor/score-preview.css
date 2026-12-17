@@ -1,0 +1,45 @@
+.event-rows__fields .event-field:has(.score-link:not([hidden])) textarea,
+.event-field[data-wrap]:has(.score-link:not([hidden]))::after {
+	padding-inline-end: 48px;
+}
+
+.event-field .score-link {
+	height: 44px;
+	font-size: 1.25rem;
+}
+
+.event-field textarea[data-score-missing] { border-color: var(--bs-danger-text-emphasis); }
+.score-message {
+	display: block;
+	margin: 5px 0 0 4px;
+	color: var(--bs-danger-text-emphasis);
+	font-size: .8125rem;
+}
+
+.score-preview {
+	position: fixed;
+	z-index: 3;
+	width: max-content;
+	padding: 7px;
+	border-radius: 9px;
+	border: 1px solid var(--choir-control);
+	box-shadow: 0 6px 24px rgb(0 0 0 / 35%);
+	background: var(--choir-row);
+	color: var(--choir-ink);
+	font-size: .875rem;
+}
+
+.score-preview canvas {
+	display: block;
+	width: auto;
+	max-width: min(100%, 350px);
+	max-height: min(72dvh, 470px, var(--preview-height, 470px));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.score-preview:not([hidden]) { animation: score-preview-in 120ms ease-out; }
+}
+
+@keyframes score-preview-in {
+	from { opacity: 0; }
+}

@@ -1,5 +1,6 @@
 import Collapse from 'bootstrap/js/dist/collapse.js';
 import { EventDetails } from './EventDetails.js';
+import { ScorePreview } from './editor/ScorePreview.js';
 import { CalendarWarning } from './CalendarWarning.js';
 import { singaporeToday } from '../../components/date-picker/date.js';
 import './event-list.css';
@@ -15,6 +16,7 @@ export class EventList {
 	#client;
 	#wait;
 	#details = new EventDetails();
+	#preview;
 	#adminActions;
 	#actionsByName;
 	#requests;
@@ -22,8 +24,9 @@ export class EventList {
 	#deletion = null;
 	#calendarWarning;
 
-	constructor({ list, date, status, client, waitOverlay, onEdit, onDelete }) {
+	constructor({ list, date, status, client, waitOverlay, onCombine, onEdit, onDelete }) {
 		this.#list = list;
+		this.#preview = new ScorePreview(document.body, list);
 		this.#date = date;
 		this.#status = status;
 		this.#client = client;
@@ -32,7 +35,7 @@ export class EventList {
 			const { signal } = this.#requests;
 			return this.#wait.run(() => this.#client.syncCalendar(this.#savedId, signal, recreate));
 		});
-		this.#actionsByName = { edit: onEdit, delete: onDelete };
+		this.#actionsByName = { combine: onCombine, edit: onEdit, delete: onDelete };
 		date.input.addEventListener('change', () => this.#load());
 		status.querySelector('button').addEventListener('click', () => this.#load(this.#savedId, undefined, this.#deletion));
 	}
@@ -61,6 +64,7 @@ export class EventList {
 	}
 
 	clear(keepWarning = false) {
+		this.#preview.clear();
 		this.#requests?.abort();
 		this.#deletion = null;
 		if (!keepWarning) this.#calendarWarning.close();
@@ -171,6 +175,7 @@ export class EventList {
 			});
 		});
 		panel.addEventListener('hide.bs.collapse', () => {
+			this.#preview.clear();
 			panel.removeAttribute('data-opening');
 			for (const player of panel.querySelectorAll('audio')) player.pause();
 		});
