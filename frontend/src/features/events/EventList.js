@@ -51,6 +51,27 @@ export class EventList {
 		return this.#load(id, calendarWarning);
 	}
 
+	async showCombined({ id, part, pages, replaced }) {
+		const body = this.#list.querySelector(`#choir-event-${id} .choir-event__body`);
+		if (!body || !this.#adminActions) return;
+		const { signal } = this.#requests;
+		this.#preview.clear();
+		await this.#loadDetail(id, body, signal);
+		if (signal.aborted) return;
+		const message = document.createElement('p');
+		message.className = 'score-result alert alert-success';
+		message.setAttribute('role', 'status');
+		message.tabIndex = -1;
+		const label = part === 'V' ? 'Vocal' : 'Musician';
+		message.textContent = `${label} score ${replaced ? 'replaced' : 'created'} · ${pages} ${pages === 1 ? 'page' : 'pages'}`;
+		// Tab from the result to the refreshed files, including on a narrow screen.
+		const files = body.querySelector('.event-files');
+		if (files) files.before(message);
+		else body.prepend(message);
+		message.focus({ preventScroll: true });
+		message.scrollIntoView({ block: 'nearest' });
+	}
+
 	afterDeletion({ id, date, time }, confirmed) {
 		return this.#load(null, null, { id, start: `${date}T${time}`, confirmed });
 	}

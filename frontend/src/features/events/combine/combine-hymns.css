@@ -1,3 +1,7 @@
+#combine-hymns .event-editor__footer p {
+	overflow-wrap: anywhere;
+}
+
 #combine-event {
 	display: grid;
 	gap: 3px;

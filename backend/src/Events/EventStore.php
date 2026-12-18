@@ -98,7 +98,7 @@ final class EventStore
 
 	private function withEventLock(int $id, callable $work): mixed
 	{
-		// Edits, sync and deletion share this lock, including the gap between transactions.
+		// Edits, sync, deletion and score generation share the same per-event lock.
 		$lock = 'choir-calendar-' . $id;
 		$query = $this->database->prepare('SELECT GET_LOCK(?, 5)');
 		$query->execute([$lock]);
@@ -110,6 +110,18 @@ final class EventStore
 		} finally {
 			$this->database->prepare('SELECT RELEASE_LOCK(?)')->execute([$lock]);
 		}
+	}
+
+	public function withReviewedEvent(int $id, string $revision, callable $work): array
+	{
+		return $this->withEventLock($id, function () use ($id, $revision, $work) {
+			$current = $this->editor($id);
+			if (!$current || $current['revision'] !== $revision) {
+				throw new AuthProblem(409, 'This event changed or was removed. Copy any edits you need, then reopen Combine Hymns.');
+			}
+			// Keep the advisory lock through publication without a long-running SQL transaction.
+			return $work();
+		});
 	}
 
 	public function syncCalendar(int $id, callable $sync): void

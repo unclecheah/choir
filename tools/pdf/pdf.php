@@ -34,7 +34,7 @@ Each confirmed batch uses the same Singapore timestamp under tools/pdf/.
   pdf-upload/YYYYMMDD-HHMMSS/   Verified PDF 1.4 copies for manual upload
 The selected source files also receive the verified copies. No automatic upload.
 
-Requires PHP 8.1+ with FPDF and FPDI. Conversion needs Ghostscript
+Requires PHP 8.1+ with zlib. FPDF and FPDI are in backend/lib/. Conversion needs Ghostscript
 (gswin64c on Windows, gs elsewhere) and qpdf on PATH.
 HELP;
 
@@ -78,7 +78,8 @@ HELP;
 				throw new InvalidArgumentException('Choose a scores directory separate from backups and uploads.');
 			}
 		}
-		$this->loadLibraries();
+		require_once __DIR__ . '/ScoreScanner.php';
+		require_once __DIR__ . '/PdfConverter.php';
 		echo "Scanning $root with FPDI ", ScoreReader::VERSION, " ...\n";
 		$rows = ScoreScanner::scan($root);
 		$candidates = $this->summary($rows);
@@ -109,21 +110,6 @@ HELP;
 			$this->report($batch, $rows);
 		}
 		return $failed ? 1 : 0;
-	}
-
-	private function loadLibraries(): void
-	{
-		$legacy = dirname(__DIR__, 3) . '/choir design/pdf';
-		if (is_file(__DIR__ . '/vendor/autoload.php')) {
-			require __DIR__ . '/vendor/autoload.php';
-		} elseif (is_file($legacy . '/fpdf/fpdf.php') && is_file($legacy . '/fpdi/src/autoload.php')) {
-			require $legacy . '/fpdf/fpdf.php';
-			require $legacy . '/fpdi/src/autoload.php';
-		} else {
-			throw new RuntimeException('FPDF and FPDI are missing. Run composer install in tools/pdf.');
-		}
-		require __DIR__ . '/ScoreScanner.php';
-		require __DIR__ . '/PdfConverter.php';
 	}
 
 	private function summary(array $rows): array

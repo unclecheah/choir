@@ -43,6 +43,17 @@ export class EventClient {
 		return this.#request({ action: 'detail', id }, signal);
 	}
 
+	async combine(id, draft, signal) {
+		const result = await this.#request({ action: 'combine', id }, signal, draft);
+		if (result?.id === id && result.part === draft.part) {
+			if (!draft.replace && typeof result.confirmReplace === 'string' && /^[a-f0-9]{64}$/.test(result.confirmReplace)
+				&& !Object.hasOwn(result, 'pages')) return result;
+			if (Number.isInteger(result.pages) && result.pages > 0 && result.replaced === Boolean(draft.replace)
+				&& !Object.hasOwn(result, 'confirmReplace')) return result;
+		}
+		throw new Error('Could not confirm the combined PDF. Check the event files before trying again.');
+	}
+
 	calendarLink(id, signal) {
 		return this.#request({ action: 'calendar-link', id }, signal);
 	}
@@ -78,6 +89,7 @@ export class EventClient {
 
 	async #request(parameters, signal, draft) {
 		const syncing = parameters.action === 'calendar-sync';
+		const combining = parameters.action === 'combine';
 		const url = new URL(this.#endpoint);
 		for (const [name, value] of Object.entries(parameters)) url.searchParams.set(name, value);
 		const options = { mode: 'same-origin', credentials: 'same-origin', cache: 'no-store', signal };
@@ -97,6 +109,7 @@ export class EventClient {
 				if (restored && parameters.action === 'delete') {
 					throw new Error('Your session was refreshed. Review the event again before deleting.');
 				}
+				if (restored && combining) throw new Error('Your session was refreshed. Review the scores and try again.');
 				if (restored && draft) throw new Error(syncing
 					? 'Your session was refreshed. Please retry calendar sync.'
 					: 'Your session was refreshed. Please save again.');
@@ -108,6 +121,7 @@ export class EventClient {
 				throw error;
 			}
 			if (draft && [401, 403].includes(response?.status)) throw error;
+			if (combining) throw new Error('Could not confirm the combined PDF. Check the event files before trying again.');
 			if (syncing) throw new Error('Could not confirm the calendar update. Please retry.');
 			if (draft) throw new Error('Could not confirm the save. Check the event list before trying again.');
 			throw new Error('Could not reach the choir events service.');

@@ -49,6 +49,11 @@
 
 .choir-event__body { padding: var(--event-content-inset); border-top: 1px solid var(--bs-border-color); }
 .choir-event__body > * + * { margin-top: 16px; }
+.choir-event__body .score-result {
+	margin-bottom: 0;
+	padding: 10px 12px;
+	font-size: .875rem;
+}
 
 .calendar-warning:not([hidden]) { display: flex; flex-wrap: wrap; gap: 8px; }
 .calendar-warning p { flex-basis: 100%; margin: 0 0 4px; }
@@ -204,7 +209,23 @@
 	.event-hymns tbody td:last-child:not(:has(.hymn-media)) { display: none; }
 }
 
-.event-files, .hymn-media__parts, .hymn-media__links { display: flex; flex-wrap: wrap; gap: 6px; }
+.event-files { display: flex; flex-wrap: wrap; gap: 8px; }
+.score-result + .event-files { margin-top: 8px; }
+.event-file {
+	min-height: 44px;
+	background: var(--choir-row);
+	font-weight: 600;
+	white-space: normal;
+}
+.event-file .bi { font-size: 1.125rem; }
+.event-file:hover { border-color: var(--choir-link); background: var(--choir-top); }
+.event-file:focus-visible { outline: 2px solid var(--choir-link); outline-offset: 2px; }
+
+@media (max-width: 36rem) {
+	.event-file { flex: 1 1 10rem; }
+}
+
+.hymn-media__parts, .hymn-media__links { display: flex; flex-wrap: wrap; gap: 6px; }
 .hymn-media__parts { align-items: center; }
 .hymn-media { display: grid; gap: 5px; }
 .hymn-media__audio {

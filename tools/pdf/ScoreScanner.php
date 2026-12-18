@@ -2,32 +2,18 @@
 
 declare(strict_types=1);
 
-use setasign\Fpdi\Fpdi;
+use Choir\Pdf\ScoreDocument;
 use setasign\Fpdi\PdfParser\CrossReference\CrossReferenceException;
 
-final class ScoreReader extends Fpdi
+require_once dirname(__DIR__, 2) . '/backend/src/Pdf/ScoreDocument.php';
+
+final class ScoreReader extends ScoreDocument
 {
 	/** Test the same page import and final document write used for combining scores. */
 	public function check(string $file, string &$version): array
 	{
 		try {
-			$count = $this->setSourceFile($file);
-			$catalogue = $this->getPdfReader($this->currentReaderId)->getPdfVersion();
-			if (version_compare($catalogue, $version, '>')) {
-				$version = $catalogue;
-			}
-			if (!$count) {
-				throw new RuntimeException('No pages found.');
-			}
-			$pages = [];
-			for ($page = 1; $page <= $count; ++$page) {
-				$template = $this->importPage($page);
-				$size = $this->getTemplateSize($template);
-				$dimensions = [$size['width'], $size['height']];
-				$pages[] = $dimensions;
-				$this->AddPage($size['orientation'], $dimensions);
-				$this->useTemplate($template);
-			}
+			$pages = $this->appendScore($file, $version);
 			$this->Output('S');
 			return $pages;
 		} finally {

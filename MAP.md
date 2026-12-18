@@ -15,7 +15,7 @@
 | `frontend/src/features/events/editor/ScoreField.js` | Connects a hymn title and type to catalogue matching, the full PDF link and field feedback. |
 | `frontend/src/features/events/editor/ScorePreview.js`, `firstPage.js`, `score-preview.css` | Shared first-page popup and on-demand PDF.js renderer for the event list, Add, Edit and Combine. |
 | `frontend/src/features/events/editor/EventDraft.js` | Checks the form, shows field errors and compares current values and row order with the opening draft. |
-| `frontend/src/features/events/EventConfirmation.js`, `event-confirmation.css` | Shared themed confirmation for discarding edits, recreating a Calendar entry and reviewing event deletion. Focus starts on the safe option. |
+| `frontend/src/features/events/EventConfirmation.js`, `event-confirmation.css` | Shared themed confirmation for discarding edits, resetting hymns, replacing a score, recreating a Calendar entry and reviewing event deletion. Focus starts on the safe option. |
 | `frontend/src/features/events/DeleteEventDialog.js` | Admin confirmation with the reviewed event, deletion consequences and a refresh action after failure. |
 | `frontend/src/features/events/CalendarWarning.js` | Temporary admin warning above Notes, manual retry and confirmation for missing entries. |
 | `frontend/src/styles/` | Choir styles shared across features. |
@@ -37,13 +37,18 @@
 | `backend/src/Calendar/MissingCalendarEvent.php` | Signals a missing linked event after verifying the selected calendar and access. |
 | `backend/bin/calendar.php` | CLI-only Google Calendar connection check, independent of the event editor. |
 | `frontend/src/features/events/CalendarPreview.js` | Shows the saved entry in a themed, admin-only preview dialog. |
-| `backend/src/Events/EventStore.php` | Reads events and revisions, saves and deletes event rows transactionally, and coordinates edits, deletion and Calendar sync. |
+| `backend/src/Events/EventStore.php` | Reads events and revisions, saves and deletes event rows transactionally, and coordinates edits, deletion, Calendar sync and PDF generation. |
+| `backend/src/Events/EventScores.php` | [Stage 10D](#combine-hymns-generation-stage-10d) request validation, overwrite confirmation and score generation. |
 | `backend/config/local.example.php` | Sample private MySQL, session cookie, mail and Calendar settings. |
 | `backend/database/migrations/auth.sql` | MySQL schema for authentication. Existing event, role, and hymn schema references are in the sibling `choir design` folder. |
 | `backend/bin/auth.php` | CLI commands to migrate the authentication schema, create active admin or member accounts, and prune expired authentication records. |
 | `backend/bin/events.php` | CLI commands to check the legacy event tables and prepare the database for event saves. |
 | `backend/src/Events/EventMigration.php` | Checks event columns, storage engines, keys and row integrity. Applies only the missing event ID and ordering changes. |
-| `tools/pdf/` | Local [score PDF utility](#score-pdf-utility). Scans with FPDI and prepares verified PDF 1.4 copies for manual upload. Exclude this folder from deployment. |
+| `backend/lib/fpdf/`, `backend/lib/fpdi/` | Bundled third-party PDF libraries shared by the web generator and local scanner. |
+| `backend/src/Pdf/ScoreDocument.php` | Loads both libraries and imports score pages for the merger and scanner. |
+| `tools/pdf/` | Local [score PDF utility](#score-pdf-utility) for scanning and conversion, including backups, upload copies and reports. |
+| `backend/src/Media/ScoreMerger.php` | [Stage 10C](#score-merger-stage-10c) ordered PDF assembly and verified replacement of a combined score. |
+| `backend/tests/ScoreMergerTest.php` | CLI regression checks using disposable scores and output folders. |
 
 ## Development
 
@@ -194,6 +199,7 @@ Admins can open **Add Event** next to the date picker or **Combine hymns**, **Ed
 | `GET /api/index.php?resource=events&action=catalogue` | Admins only. `EventMedia::scoreCatalogue()` returns PDF filename stems in `books.Hymns` and `books.Psalms`, retaining catalogue tags. |
 | `POST /api/index.php?resource=events&action=save` | Admins only. Requires a JSON body and the session's `X-CSRF-Token`. Returns the saved event ID and Singapore date. |
 | `POST /api/index.php?resource=events&action=delete&id=123` | Admins only. Requires `X-CSRF-Token` and a JSON object with exactly `revision` and `gcalid` from the reviewed snapshot. Returns `{"deletedId":123}` after successful deletion. |
+| `POST /api/index.php?resource=events&action=combine&id=123` | Admins only. Requires `X-CSRF-Token` and JSON with `revision`, `part`, ordered `scores` and optional `replace`. Returns a confirmation request or the published page count. |
 | `POST /api/index.php?resource=events&action=calendar-sync&id=123` | Admins only, test or live mode, requires `X-CSRF-Token`. Send `{}` to retry or `{"recreate":"<previous Google ID>"}` after confirmation. Returns `calendarWarning` as an object or null. |
 | `GET /api/index.php?resource=events&action=calendar-link&id=123` | Admins only. Returns Google's verified event link and matching ID when available in test or live mode, otherwise a null link. |
 
@@ -440,7 +446,7 @@ Add, Edit and Combine share `EventRows`, `EventSuggestions` and `SortableRows`. 
 
 **Reset** confirms before restoring the opening rows, keeping the selected version. **Cancel** and Escape protect changes to the list or version. Escape closes an open suggestion list first. Outside clicks are ignored. Closing returns focus to the accordion action. Changing admin or losing access dismisses the draft.
 
-The dialog’s **Combine** button stays disabled pending PDF generation. Stage 10A makes no event, Calendar or file writes. Existing combined PDF links remain available. Local checks used the Vite build and isolated Chrome with mock responses, including 360px layout, all four themes, keyboard and pointer ordering, long titles, discard and reset, missing data, member visibility and cancellation of Delete on a synthetic event.
+Editing the draft leaves the event, Calendar and files unchanged. Local checks used the Vite build and isolated Chrome with mock responses, including 360px layout, all four themes, keyboard and pointer ordering, long titles, discard and reset, missing data, member visibility and cancellation of Delete on a synthetic event.
 
 ### Score matching and previews (Stage 10B)
 
@@ -450,9 +456,68 @@ Add, Edit and Combine use the latest admin catalogue. A title must match the com
 
 Matched titles show a PDF icon. Click or tap to open the full score in a new tab. After 350 ms of mouse hover or keyboard focus, the dialog shows the first page beside the link. Escape, moving away, scrolling or changing rows dismisses the popup. PDF.js and its worker load on demand from the site. The popup keeps up to four rendered pages in memory per open dialog. A preview failure leaves the link usable.
 
-Missing scores show **Score not found** on opening or leaving the field. Add and Edit still allow free-text titles. Combine ignores completely blank pairs, requires at least one score and flags type-only rows, unmatched titles and an unavailable catalogue. Reopen the dialog to refresh the catalogue. These checks are local. The **Combine** button remains disabled until the PDF workflow is connected. The server must recheck the chosen files before generating a score.
+Missing scores show **Score not found** on opening or leaving the field. Add and Edit still allow free-text titles. Combine ignores completely blank pairs, requires at least one score and flags type-only rows, unmatched titles and an unavailable catalogue. Reopen the dialog to refresh the catalogue. **Combine** is enabled for a valid selection. The server rechecks the files during generation.
 
 Build with the dependencies from `frontend/package-lock.json`. Deploy the complete `dist/assets/` directory, including the dynamically imported first-page JavaScript and the PDF worker’s `.mjs` file. The host must serve the worker with a JavaScript MIME type. No PDF processing service is needed for previews.
+
+### Score merger (Stage 10C)
+
+The standalone PHP merger runs without MySQL, Calendar, a shell, Ghostscript or qpdf.
+
+Load `backend/src/Pdf/ScoreDocument.php` and `backend/src/Media/ScoreMerger.php`. Construct `Choir\Media\ScoreMerger` with the trusted music directory, locally `public_html/data/music`. Call `combine($eventId, $part, $scores)` with a positive event ID, `V` or `M`, and an ordered, nonempty list of `book` and `title` pairs. Each title is a filename stem including tags. The caller supplies the resolved book from Stage 10B. The merger checks exact filenames in `scores/Hymns` and `scores/Psalms`, rejects symlinks and imports all pages in order, including repeats.
+
+The scanner and merger share `Choir\Pdf\ScoreDocument::appendScore()`. FPDI uses each visible page’s crop box and rotation. There is no cover, header, footer, numbering or bookmark tree. A failed source reports its book and filename. The merger writes a temporary file in `combined/`, checks the byte count, reopens it with FPDI and checks the page count before renaming it to `<eventId>.V.pdf` or `<eventId>.M.pdf`. It returns the number of pages. Failed writes or renames leave any previous score in place. By default the merger only creates new files. To replace a file, pass its expected SHA-256 digest from `version($eventId, $part)` as the fourth argument. The merger checks it again immediately before publication.
+
+Run `php backend/tests/ScoreMergerTest.php` from the project root. The test creates its own temporary music tree and checks dimensions, ordering, repeated scores, same-title files in different books, missing and invalid inputs, replacement failure, cleanup and separation of both outputs. It uses no real events or music library files.
+
+### Combine Hymns generation (Stage 10D)
+
+`EventClient.combine()` sends the opening editor revision, `part` (`V` for Vocals or `M` for Musician) and an ordered list of scores such as `[{"book":"Hymns","title":"Example"},{"book":"Psalms","title":"Psalm 008"}]`. Each entry contains only the book and exact filename stem. Repeated entries are allowed. The request limit is 262,144 bytes.
+
+`EventController` checks the admin session and CSRF token. `EventScores` validates the draft. `EventStore::withReviewedEvent()` acquires the same per-event lock used by Edit, Delete and Calendar sync, then rereads the event and compares the editor revision. The lock covers generation and publication. The read transaction ends before PDF processing. Combine leaves event records and Google Calendar unchanged.
+
+- If the selected PDF exists, the server returns `id`, `part` and `confirmReplace` without writing a file. The dialog names the target and initially focuses Cancel. Confirmation resends the same draft with the returned value as `replace`. It is tied to the event, revision, part, ordered selection and current file contents.
+- A busy, changed or removed event or a stale confirmation returns HTTP 409. Invalid selections and unreadable or incompatible sources return HTTP 422. The shared wait overlay covers each submission. Errors leave the draft open while the admin retains access. The client never automatically replays a submission.
+- Success returns `id`, `part`, `pages` and `replaced`. The dialog closes and only the expanded event reloads. A status message reports the result and page count. The date stays selected and the PDF opens only on request. A failed refresh offers a read-only retry. Combined score links include a content-based `?v=` value so a replacement gets a fresh URL.
+
+On the host, deploy the backend’s `lib/` and `src/` directories together under `/choir/`. Generation loads the PDF classes relative to the backend on both the local site and the shared host. PHP needs write access to `/choir.unclecheah.com/data/music/combined/` or permission to create that directory. Preserve existing scores during deployment.
+
+Isolated PHP, MariaDB and Chrome tests used disposable events and PDFs. Checks covered both folder layouts, admin and CSRF enforcement, event lock conflicts, stale revisions and confirmations, both output versions, cancellation, failed imports, lost responses and read-only retries. Event, role and hymn records remained unchanged.
+
+### Event files (Stage 10E)
+
+For members and admins, `EventDetails` renders **Event files** after Hymns when the detail response includes files. `EventMedia::eventFiles()` supplies **Vocal score**, **Musician score** and **PowerPoint slides** in that order, omitting missing files. Each link has a file-type icon and a target at least 44px tall. Links wrap and expand on narrow screens. PDFs open in a new tab. First-page previews remain limited to individual hymns.
+
+After successful generation, `EventList.showCombined()` focuses the result above the refreshed links so Tab reaches the first available file. Other users see the current links when they reopen the event. Members can open files. Only admins can open Combine or generate replacements. The existing static `/data/` URLs and host access rules are unchanged.
+
+Isolated Chrome checks covered all four themes at 360, 412, 580 and 1060px, missing files, a single score, both scores with slides, keyboard focus, individual previews, a new PDF tab and an admin replacement followed by a member reopening the event. The member session received HTTP 403 for editor and generation requests.
+
+### Combine Hymns verification and deployment (Stage 10F)
+
+Run `npm.cmd --prefix frontend run build` and `php backend/tests/ScoreMergerTest.php` from the project root. The CLI test creates and removes its own PDFs. For browser and API checks, use an isolated database, test accounts and a separate data tree. Use an unlinked disposable event for deletion. The normal local site can update a real test calendar.
+
+The following checks passed locally with the production build, PHP 8.2, MariaDB and Chrome using the shared-host folder layout.
+
+| Check | Expected result |
+| --- | --- |
+| Open Add, Edit and Combine at 360px and enter a long filename. Hover over its PDF icon and press Escape after leaving the field. | The title wraps. Escape closes the preview and leaves the dialog open. A second Escape applies the usual draft protection. |
+| Configure defaults in both books, including a repeated title. Reorder, remove and reset rows. | Defaults retain their books and order. Reset restores the starting list and keeps the selected part. Closing and reopening starts on Vocals. |
+| Submit as a member, with an expired CSRF token, a stale revision or a busy event. | The server rejects the request. Existing PDFs remain intact. |
+| Generate both parts, cancel a replacement, then replace one. Try a changed draft, an outdated confirmation and a broken PDF. | Only a successful, confirmed replacement changes an existing file. Failed imports identify the source. Event, role and hymn rows stay unchanged. |
+| Interrupt a submission or the detail refresh. Reopen as a member. | No automatic repeat of the POST. Retry reads details. Members can open the updated score in a new tab. |
+| Cancel Delete, then confirm on an unlinked fixture with both scores and slides. | Cancel makes no deletion request. Confirmation removes the event and child rows once, selects the adjacent event and preserves all files. A stale Combine request fails. |
+
+The local scanner flagged the intentionally broken fixture. `qpdf --check` found no syntax or stream errors in the generated test scores. The browser and database checks used a temporary harness. The merger test is kept in the project.
+
+#### Shared-host rollout
+
+1. Back up the current application and persistent files. Follow the [shared host directory map](#shared-host). Combine adds no tables or columns. Verify the existing events schema and that the database supports the per-event advisory lock.
+2. Upload the private backend with `src/Pdf/ScoreDocument.php`, `src/Media/ScoreMerger.php`, `src/Events/EventScores.php` and both complete library directories under `lib/`. Keep the folder names and case. Confirm PHP 8.1+, PDO MySQL and zlib. Keep private settings and keys outside the document root.
+3. Check PHP can read `data/music/scores/Hymns/` and `Psalms/` and create, rename and remove temporary files in `data/music/combined/`. Check the web server can serve the resulting PDFs. Allow for the largest expected score in PHP memory and execution limits. Combined scores are static public files under the site's existing access rules.
+4. Upload the complete built assets before switching `index.html`. Confirm the PDF.js worker loads as JavaScript and the host serves PDFs with the expected MIME type. Preserve runtime config and media. Merge the optional `hymns.defaultHymns` setting into the existing public config.
+5. On a staging copy, verify preview, creation, replacement and member access using disposable data. Check the refreshed URL after replacement, including any host cache. If rollback is needed, restore the previous frontend and backend together and preserve persistent files.
+
+The shared host itself has not been tested or changed during Stage 10F.
 
 ### Runtime configuration
 
@@ -484,7 +549,7 @@ For scores and recordings, the two category folders are `Hymns` and `Psalms`. Th
 
 ## Score PDF utility
 
-Run from the project root or double-click `tools/pdf/pdf.cmd` on Windows for a menu. The CLI uses PHP 8.1+ with FPDF and FPDI from `tools/pdf/vendor/` or the sibling `choir design/pdf/` reference. For a fresh checkout without the reference, run `composer install` in `tools/pdf/`. Conversion requires Ghostscript (`gswin64c` on Windows, `gs` elsewhere) and `qpdf` on PATH. The tool runs locally without the web app, MySQL or Calendar.
+Run from the project root or double-click `tools/pdf/pdf.cmd` on Windows for a menu. The scanner loads `backend/src/Pdf/ScoreDocument.php`, which uses FPDF 1.86 and FPDI 2.6.3 from `backend/lib/`. Keep these files with the local utility. PHP 8.1+ with zlib is sufficient for scanning. No Composer install or external project folder is needed. Conversion alone requires Ghostscript (`gswin64c` on Windows, `gs` elsewhere) and `qpdf` on PATH. The tool runs locally without a web server, MySQL or Calendar.
 
 ```powershell
 php tools/pdf/pdf.php
@@ -515,6 +580,8 @@ Ghostscript targets PDF 1.4 without downsampling. For compressed cross-reference
 | `/choir.unclecheah.com/images/backgrounds/` | Live background image directory. Add images here on the host to include them in the rotation without a build. |
 | `/choir.unclecheah.com/data/music/` | Persistent public score PDFs and recordings. |
 | `/choir.unclecheah.com/data/ppt/` | Persistent public PowerPoints. |
-| `/choir/` | Deploy `backend/bootstrap.php`, `src/`, `bin/`, `database/` and `config/local.example.php`. Keep the host's existing private `config/local.php` and service-account key. |
+| `/choir/` | From `backend/`, deploy `bootstrap.php`, `src/`, `lib/`, `bin/`, `database/` and `config/local.example.php`. Keep the host's existing private `config/local.php` and service-account key. |
+
+Keep `tools/` and `backend/tests/` local. The web generator uses `/choir/src/Pdf/ScoreDocument.php` and both libraries in `/choir/lib/`.
 
 Deployments preserve `config.json`, `images/backgrounds/`, `data/`, and the private `config/local.php`. The PHP entry point expects `choir.unclecheah.com` and `choir` to share a parent directory on the host, with `/choir` outside the public document root. The browser calls `/api/index.php` on the choir domain.

@@ -35,13 +35,23 @@ export class EventDetails {
 		if (event.note?.trim()) content.append(detailSection('NOTES', 'bi-journal-text', element('p', 'event-note', event.note)));
 		if (event.roles.length) content.append(this.#roles(event.roles));
 		if (event.hymns.length) content.append(this.#hymns(event.hymns));
-		if (event.files?.length) {
-			const files = element('div', 'event-files');
-			for (const file of event.files) files.append(link(file.label, file.url, 'btn btn-outline-secondary btn-sm'));
-			content.append(files);
-		}
+		if (event.files?.length) content.append(this.#files(event.files));
 		if (!content.hasChildNodes()) content.append(element('p', 'text-body-secondary mb-0', 'No details are available for this event.'));
 		return content;
+	}
+
+	#files(files) {
+		const links = element('div', 'event-files');
+		for (const { label, url } of files) {
+			const file = link(label, url, 'event-action event-file');
+			const pdf = file.pathname.endsWith('.pdf');
+			const icon = element('i', pdf ? 'bi bi-file-earmark-pdf' : 'bi bi-file-earmark-ppt');
+			icon.setAttribute('aria-hidden', 'true');
+			file.prepend(icon);
+			file.title = pdf ? 'Open PDF in a new tab' : 'Open PowerPoint slides';
+			links.append(file);
+		}
+		return detailSection('EVENT FILES', 'bi-folder2-open', links);
 	}
 
 	#roles(roles) {

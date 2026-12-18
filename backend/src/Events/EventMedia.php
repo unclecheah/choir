@@ -70,6 +70,11 @@ final class EventMedia
 		foreach ($paths as $label => $path) {
 			$url = $path === null ? null : $this->urlFor($path);
 			if ($url !== null) {
+				if (str_starts_with($path, 'music/combined/')) {
+					// A replacement keeps its filename. Give changed content a fresh browser URL.
+					$version = @hash_file('sha256', $this->root . '/' . $path);
+					if ($version) $url .= '?v=' . substr($version, 0, 16);
+				}
 				$files[] = ['label' => $label, 'url' => $url];
 			}
 		}

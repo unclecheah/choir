@@ -175,7 +175,10 @@ async function openCombineHymns(id, signal) {
 	const { event, books } = await waitOverlay.run(() => eventClient.editorData(id, signal));
 	if (signal.aborted || sessionUser?.id !== admin || sessionUser.role !== 'admin') return;
 	combineHymns ??= new CombineHymnsDialog(config);
-	combineHymns.open(event, books);
+	combineHymns.open(event, books, {
+		submit: draft => waitOverlay.run(() => eventClient.combine(id, draft, signal)),
+		onCombined: result => !signal.aborted && eventList.showCombined(result),
+	});
 }
 
 async function openEventEditor(id = null, signal) {

@@ -31,7 +31,8 @@ export class ScorePreview {
 			const inside = node => trigger.contains(node) || this.#panel.contains(node);
 			if (inside(event.target) && !inside(event.relatedTarget)) this.#hide();
 		});
-		container.addEventListener('keydown', event => {
+		// After a field loses focus, Escape can target the page body outside the dialog.
+		document.addEventListener('keydown', event => {
 			if (event.key !== 'Escape' || !this.#link) return;
 			if (!this.#panel.hidden) event.preventDefault();
 			this.#hide();

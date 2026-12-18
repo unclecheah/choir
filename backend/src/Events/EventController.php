@@ -12,6 +12,7 @@ use Choir\Auth\AuthStore;
 use Choir\Calendar\CalendarEvent;
 use Choir\Calendar\CalendarSync;
 use Choir\Calendar\CalendarTarget;
+use Choir\Media\ScoreMerger;
 use DateTimeImmutable;
 use DateTimeZone;
 use Throwable;
@@ -28,7 +29,7 @@ final class EventController
 		header('Cache-Control: no-store');
 		try {
 			$action = $_GET['action'] ?? 'list';
-			$method = in_array($action, ['save', 'delete', 'calendar-sync'], true) ? 'POST' : 'GET';
+			$method = in_array($action, ['save', 'delete', 'combine', 'calendar-sync'], true) ? 'POST' : 'GET';
 			if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== $method) {
 				header('Allow: ' . $method);
 				throw new AuthProblem(405, 'Method not allowed.');
@@ -48,12 +49,17 @@ final class EventController
 			if (($method === 'POST' || in_array($action, ['editor', 'catalogue', 'calendar-link'], true)) && $user['role'] !== 'admin') {
 				throw new AuthProblem(403, 'Administrator access is required.');
 			}
-			$input = $method === 'POST' ? $session->postInput($action === 'save' ? 262144 : 1024) : [];
+			$input = $method === 'POST' ? $session->postInput(in_array($action, ['save', 'combine'], true) ? 262144 : 1024) : [];
 			session_write_close();
+
+			$events = new EventStore($database);
+			if ($action === 'combine') {
+				echo json_encode($this->combine($events, $input), JSON_THROW_ON_ERROR);
+				return;
+			}
 
 			$defaults = $this->readConfig($this->webRoot . '/config.example.json');
 			$config = $this->readConfig($this->webRoot . '/config.json') + $defaults;
-			$events = new EventStore($database);
 			$calendar = $private['calendar'] ?? [];
 			$sync = new CalendarSync($events, $calendar);
 			$colours = is_array($config['litClr'] ?? null) ? $config['litClr'] : ($defaults['litClr'] ?? []);
@@ -82,6 +88,17 @@ final class EventController
 			http_response_code(503);
 			echo '{"error":"Choir events are temporarily unavailable."}';
 		}
+	}
+
+	private function combine(EventStore $events, array $input): array
+	{
+		// Only generation needs the private PDF runtime. Keep other event actions independent.
+		require_once dirname(__DIR__) . '/Pdf/ScoreDocument.php';
+		require_once dirname(__DIR__) . '/Media/ScoreMerger.php';
+		require_once __DIR__ . '/EventScores.php';
+
+		$merger = new ScoreMerger($this->webRoot . '/data/music');
+		return (new EventScores($events, $merger))->combine($this->eventId(), $input);
 	}
 
 	private function snapshot(EventStore $events, int $id): array
